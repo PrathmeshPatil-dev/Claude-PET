@@ -124,6 +124,65 @@ public sealed class PetActions(Settings settings)
         return "Locked. See you!";
     }
 
+    // Lid close = do nothing, idle sleep = never, on battery and plugged in. It's the Windows power
+    // plan, so it holds after the pet sleeps or quits, until "stop never sleep". The file keeps the
+    // old values to put back and doubles as the "it's on" flag.
+    private static readonly string NeverSleepFile = Path.Combine(Path.GetDirectoryName(SnapsFolder)!, "never-sleep.txt");
+    private static readonly (string Sub, string Setting)[] SleepSettings =
+        [("SUB_BUTTONS", "LIDACTION"), ("SUB_SLEEP", "STANDBYIDLE")];
+
+    public string NeverSleep()
+    {
+        if (File.Exists(NeverSleepFile))
+            return "Never sleep is already on.";
+        var old = SleepSettings.Select(s => $"{s.Sub} {s.Setting} {string.Join(" ", PowerValues(s.Sub, s.Setting))}");
+        Directory.CreateDirectory(Path.GetDirectoryName(NeverSleepFile)!);
+        File.WriteAllLines(NeverSleepFile, old);
+        foreach (var (sub, setting) in SleepSettings)
+            SetPower(sub, setting, 0, 0);
+        PowerCfg("/setactive", "SCHEME_CURRENT");
+        return "Never sleep on. Close the lid, I'll keep the laptop awake. (say \"stop never sleep\")";
+    }
+
+    public string AllowSleep()
+    {
+        if (!File.Exists(NeverSleepFile))
+            return "Never sleep isn't on.";
+        foreach (var line in File.ReadAllLines(NeverSleepFile))
+        {
+            var p = line.Split(' ');   // SUB SETTING ac dc
+            SetPower(p[0], p[1], uint.Parse(p[2]), uint.Parse(p[3]));
+        }
+        PowerCfg("/setactive", "SCHEME_CURRENT");
+        File.Delete(NeverSleepFile);
+        return "Never sleep off. Your laptop can sleep again.";
+    }
+
+    // The last two hex values powercfg prints are the current AC and DC ones.
+    private static uint[] PowerValues(string sub, string setting) =>
+        System.Text.RegularExpressions.Regex.Matches(PowerCfg("/qh", "SCHEME_CURRENT", sub, setting), @"0x([0-9a-fA-F]{8})")
+            .TakeLast(2).Select(m => Convert.ToUInt32(m.Groups[1].Value, 16)).ToArray() is { Length: 2 } v
+            ? v : throw new InvalidOperationException($"Couldn't read {setting} from powercfg.");
+
+    private static void SetPower(string sub, string setting, uint ac, uint dc)
+    {
+        PowerCfg("/setacvalueindex", "SCHEME_CURRENT", sub, setting, ac.ToString());
+        PowerCfg("/setdcvalueindex", "SCHEME_CURRENT", sub, setting, dc.ToString());
+    }
+
+    private static string PowerCfg(params string[] args)
+    {
+        var info = new ProcessStartInfo("powercfg.exe") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
+        foreach (var a in args)
+            info.ArgumentList.Add(a);
+        using var p = Process.Start(info)!;
+        var output = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0)
+            throw new InvalidOperationException($"powercfg {args[0]} failed.");
+        return output;
+    }
+
     private string? Folder(string target) =>
         CommandParser.ResolveFolder(target, settings.Folders, FrontMostExplorerFolder, Directory.Exists);
 

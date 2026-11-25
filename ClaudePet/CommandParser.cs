@@ -9,7 +9,7 @@ public enum PetCommandKind
     Stay, Roam,
     Wave, TurnAround, Cheer, Hide, PeekWindow, LookUp, LookDown, LookAround,
     Dash, Climb, Tour, Sit, Sleep, Backflip, Frontflip, Spin, Dance, Stretch, Trip, Follow, Gun, Draw, Summon, Fight,
-    Terminal, VsCode, Open, Screenshot, Snip, Lock, AskClaude, SnapHistory,
+    Terminal, VsCode, Open, Screenshot, Snip, Lock, AskClaude, SnapHistory, NeverSleep, AllowSleep,
 }
 
 // Target: a folder for Terminal / VsCode / AskClaude ("" = the front-most Explorer folder), or the
@@ -57,6 +57,11 @@ public static class CommandParser
         if (Has(s, "screenshot|screen shot|capture (the )?screen|print screen")) return new(PetCommandKind.Screenshot);
         if (Has(s, "snip")) return new(PetCommandKind.Snip);
         if (Has(s, "lock")) return new(PetCommandKind.Lock);
+        // Before "stop" (Stay) and "sleep" (a nap): these are about the laptop, not the pet.
+        if (Has(s, "(stop|disable|turn off|cancel|end) (the )?(never sleep|stay awake|keep awake)|never sleep off|allow sleep|can sleep|let (the )?(laptop|pc|computer) sleep"))
+            return new(PetCommandKind.AllowSleep);
+        if (Has(s, "never sleep|stay awake|keep awake|no sleep|don't sleep|dont sleep|keep (the )?(laptop|pc|computer) (on|awake)"))
+            return new(PetCommandKind.NeverSleep);
         if (Has(s, "terminal|cmd|powershell|console|command prompt")) return new(PetCommandKind.Terminal, Where(s));
         if (Has(s, "vs code|vscode|visual studio code|code")) return new(PetCommandKind.VsCode, Where(s));
         if (Has(s, "stop following|unfollow|stop chasing|leave it|stop drawing|erase|clean up|clear")) return new(PetCommandKind.Roam);

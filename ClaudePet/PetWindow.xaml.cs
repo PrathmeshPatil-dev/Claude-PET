@@ -299,6 +299,8 @@ public partial class PetWindow : Window
             case PetCommandKind.Open: Do(HopAsync); return _actions.Open(cmd.Target);
             case PetCommandKind.Snip: return _actions.Snip();
             case PetCommandKind.Lock: return _actions.Lock();
+            case PetCommandKind.NeverSleep: return _actions.NeverSleep();
+            case PetCommandKind.AllowSleep: return _actions.AllowSleep();
             default: return "I don't know that one yet. Type \"help\" to see what I can do.";
         }
     }
@@ -308,6 +310,7 @@ public partial class PetWindow : Window
         "open vs code [in ...]  ·  open antigravity\n" +
         "open mes dev / mes local  ·  open folder downloads\n" +
         "take a screenshot  ·  snip  ·  lock the screen\n" +
+        "never sleep  ·  stop never sleep  (laptop stays on, lid closed too)\n" +
         "stay here  ·  go play  ·  wave  ·  turn around\n" +
         "cheer  ·  hide  ·  peek  ·  look up / down / around\n" +
         "dash  ·  climb  ·  tour  ·  sit  ·  sleep  ·  backflip  ·  front flip\n" +
