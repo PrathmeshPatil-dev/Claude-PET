@@ -4,7 +4,7 @@ using System.Windows.Media.Media3D;
 
 namespace ClaudePet;
 
-// Eye expressions. Normal is the sprite's own 1-pixel eye; the rest are 5x5 glyphs, Claude Code style.
+// Eye expressions. Normal is the sprite's own square eye; the rest are smooth strokes: > < * x -.
 public enum EyeShape { Normal, Happy, Squint, Star, Dizzy, Sleepy, White }
 
 // The Claude Code mascot as a real 3D model: the pixel sprite extruded into bevelled blocks, one
@@ -13,7 +13,7 @@ public enum EyeShape { Normal, Happy, Squint, Star, Dizzy, Sleepy, White }
 //
 // Tricks set Target; Step() eases the shown pose toward it with springs, so every move - even an
 // instant change of target - comes out smooth.
-public sealed class Mascot3D
+public sealed partial class Mascot3D
 {
     public static readonly Color Clay = Color.FromRgb(0xD9, 0x77, 0x57);
     private static readonly Color Ink = Color.FromRgb(0x18, 0x14, 0x13);
@@ -31,16 +31,22 @@ public sealed class Mascot3D
         public double Squash;        // + squashes (landing), - stretches (jumping)
         public double Flip;          // somersault around its own left-right axis; + = backward
         public readonly double[] LegLift = new double[4];
+        public readonly double[] LegSwing = new double[4];   // degrees from the hip; + = foot forward
     }
 
     public Pose Target { get; } = new();
     public double EyeOpen = 1;       // not smoothed: blinks are fast
     public double Drowsy;            // 0 awake .. 1 lids almost shut (dozing)
     public double Sway;              // idle sway, added to the yaw as it is (already smooth)
+    public double ArmSwing;          // walking arm swing in degrees, left up while right down (already smooth)
     public double Hop => _shown.Bob;   // how high it is off the ground right now
 
     private readonly Pose _shown = new();
+    private readonly Pose _vel = new();   // spring velocities of _shown
     public Model3DGroup Model { get; } = new();
+    private readonly Model3DGroup _upper = new();   // everything above the hips: bends at the waist
+    private readonly AxisAngleRotation3D _waist = new(new Vector3D(0, 0, 1), 0);
+    private readonly Model3DGroup _rightArm = new();
 
     private readonly AxisAngleRotation3D _yaw = new(new Vector3D(0, 1, 0), 0);
     private readonly AxisAngleRotation3D _pitch = new(new Vector3D(1, 0, 0), 0);
@@ -55,20 +61,20 @@ public sealed class Mascot3D
     private readonly AxisAngleRotation3D _armRight = new(new Vector3D(0, 0, 1), 0);
     private readonly TranslateTransform3D _eyeMove = new();
     private readonly ScaleTransform3D _eyeLid = new(1, 1, 1, 0, 3.5, 0);
-    private readonly Model3D _gun;
     private readonly Model3D _blush;
     private double _sinceExpression = 10;   // seconds since the expression last changed
     private readonly TranslateTransform3D[] _legs = Enumerable.Range(0, 4).Select(_ => new TranslateTransform3D()).ToArray();
+    private readonly AxisAngleRotation3D[] _legSwing = Enumerable.Range(0, 4).Select(_ => new AxisAngleRotation3D(new Vector3D(1, 0, 0), 0)).ToArray();
+    private readonly ScaleTransform3D[] _legStretch = new ScaleTransform3D[4];   // keeps each leg on the hip as the waist bends
+    private static readonly double[] LegX = [-4.5, -2.5, 1.5, 3.5];             // legs, sprite columns 0, 2, 6, 8
 
-    // pixelSize: screen pixels per sprite pixel - the eye glyphs are laid on whole screen pixels.
-    // body: its colour (clay unless it's someone else, like the rival in a fight).
-    public Mascot3D(int pixelSize, Color? body = null)
+    public Mascot3D()
     {
         var clay = new MaterialGroup
         {
             Children =
             {
-                new DiffuseMaterial(new SolidColorBrush(body ?? Clay)),
+                new DiffuseMaterial(new SolidColorBrush(Clay)),
                 new SpecularMaterial(new SolidColorBrush(Color.FromArgb(70, 255, 236, 220)), 28),   // soft sheen
             },
         };
@@ -81,39 +87,15 @@ public sealed class Mascot3D
             },
         };
 
-        Model.Children.Add(Block(-4.5, 0, -2, 4.5, 6, 2, clay));                     // body
+        Model.Children.Add(_upper);
+        _upper.Transform = new RotateTransform3D(_waist, 0, 0, 0);
+        _upper.Children.Add(Block(-4.5, 0, -2, 4.5, 6, 2, clay));                    // body
 
-        Model.Children.Add(Part(Block(-5.5, 2, -1, -4.4, 4, 1, clay),                // arms, hinged at the body
+        _upper.Children.Add(Part(Block(-5.5, 2, -1, -4.4, 4, 1, clay),                // arms, hinged at the body
             new RotateTransform3D(_armLeft, -4.5, 3.5, 0)));
-        Model.Children.Add(Part(Block(4.4, 2, -1, 5.5, 4, 1, clay),
-            new RotateTransform3D(_armRight, 4.5, 3.5, 0)));
-
-        var steel = new MaterialGroup                                                 // assault rifle, held level across the front
-        {
-            Children =
-            {
-                new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3E))),
-                new SpecularMaterial(new SolidColorBrush(Color.FromArgb(150, 255, 255, 255)), 40),
-            },
-        };
-        var black = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x21)));
-        _gun = new Model3DGroup
-        {
-            Children =
-            {
-                Block(4.6, 0.6, 2.2, 7.6, 2.2, 3.2, black),            // stock
-                Block(3.6, 1.4, 2.4, 4.8, 2.1, 3.0, black),            // buffer tube
-                Block(0.4, 1.2, 2.2, 3.8, 2.5, 3.2, steel),            // receiver
-                Block(1.0, 2.5, 2.4, 3.2, 3.0, 3.0, steel),            // carry handle
-                Block(2.9, 0.1, 2.3, 3.6, 1.2, 3.1, black),            // pistol grip
-                Block(1.0, 0.0, 2.3, 1.9, 1.2, 3.1, black),            // magazine
-                Block(0.6, -0.9, 2.3, 1.5, 0.0, 3.1, black),           //   curving forward
-                Block(-3.4, 1.3, 2.15, 0.4, 2.3, 3.25, black),         // handguard
-                Block(-3.0, 2.3, 2.5, -2.6, 2.9, 2.9, steel, 0.05),    // front sight
-                Block(-6.4, 1.6, 2.5, -3.4, 2.0, 2.9, steel, 0.05),    // barrel
-                Block(-7.2, 1.5, 2.4, -6.4, 2.1, 3.0, black, 0.05),    // flash hider
-            },
-        };
+        _rightArm.Children.Add(Block(4.4, 2, -1, 5.5, 4, 1, clay));                  // holds the mug, see Props
+        _rightArm.Transform = new RotateTransform3D(_armRight, 4.5, 3.5, 0);
+        _upper.Children.Add(_rightArm);
 
         var normal = new Model3DGroup();                                              // eyes, front face only
         normal.Children.Add(Block(-3.5, 3, 1.9, -2.5, 4, 2.18, ink, 0.06));
@@ -128,15 +110,24 @@ public sealed class Mascot3D
         {
             Children = { Block(-4.2, 2.0, 1.9, -2.6, 2.5, 2.14, pink, 0.04), Block(2.6, 2.0, 1.9, 4.2, 2.5, 2.14, pink, 0.04) },
         };
-        foreach (var (shape, left, right) in Glyphs)
-            _eyeShapes[shape] = GlyphEyes(left, right, pixelSize, ink);
+        _eyeShapes[EyeShape.Star] = CrossEyes(ink, 1.4, 90, 30, 150);   // *
+        _eyeShapes[EyeShape.Dizzy] = CrossEyes(ink, 1.5, 45, 135);       // x
+        _eyeShapes[EyeShape.Sleepy] = CrossEyes(ink, 1.3, 0);            // -
+        _eyeShapes[EyeShape.Happy] = ChevronEyes(ink);    // clean > < strokes, not pixel steps
+        _eyeShapes[EyeShape.Squint] = ChevronEyes(ink);
         _eyes.Children.Add(normal);
+        BuildProps();
         _eyes.Transform = new Transform3DGroup { Children = { _eyeLid, _eyeMove } };
-        Model.Children.Add(_eyes);
+        _upper.Children.Add(_eyes);
 
-        double[] legX = [-4.5, -2.5, 1.5, 3.5];                                      // legs, sprite columns 0, 2, 6, 8
         for (var i = 0; i < 4; i++)
-            Model.Children.Add(Part(Block(legX[i], -2, -0.9, legX[i] + 1, 0.1, 0.9, clay), _legs[i]));
+        {
+            _legStretch[i] = new ScaleTransform3D(1, 1, 1, 0, -2, 0);   // from the foot
+            Model.Children.Add(Part(Block(LegX[i], -2, -0.9, LegX[i] + 1, 0.1, 0.9, clay), new Transform3DGroup
+            {
+                Children = { _legStretch[i], new RotateTransform3D(_legSwing[i], LegX[i] + 0.5, 0.1, 0), _legs[i] },
+            }));
+        }
 
         // Local pose first (squash, pitch, lean), then the turn, then the hop.
         Model.Transform = new Transform3DGroup
@@ -153,34 +144,53 @@ public sealed class Mascot3D
         };
     }
 
-    // Ease the shown pose toward Target (critically damped, frame-rate independent) and draw it.
+    // Springs pull the shown pose toward Target: ease in, a touch of overshoot where it reads as
+    // weight (arms, lean, squash), none where it would look wrong (hop through the floor). Sub-stepped,
+    // so it stays stable at the slow idle tick too. Eyes keep a fast plain ease: saccades, not springs.
     public void Step(double dt)
     {
         double Ease(double shown, double target, double rate) => shown + (target - shown) * (1 - Math.Exp(-rate * dt));
+        var n = Math.Max(1, (int)Math.Ceiling(dt * 240));
+        var h = dt / n;
+        void Spring(ref double x, ref double v, double target, double omega, double zeta)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                v += (-2 * zeta * omega * v - omega * omega * (x - target)) * h;
+                x += v * h;
+            }
+        }
 
         var t = Target;
-        _shown.Yaw = Ease(_shown.Yaw, t.Yaw, 9);
-        _shown.Pitch = Ease(_shown.Pitch, t.Pitch, 9);
-        _shown.Lean = Ease(_shown.Lean, t.Lean, 10);
-        _shown.ArmLeft = Ease(_shown.ArmLeft, t.ArmLeft, 18);
-        _shown.ArmRight = Ease(_shown.ArmRight, t.ArmRight, 18);
+        Spring(ref _shown.Yaw, ref _vel.Yaw, t.Yaw, 18, 0.85);
+        Spring(ref _shown.Pitch, ref _vel.Pitch, t.Pitch, 18, 0.8);
+        Spring(ref _shown.Lean, ref _vel.Lean, t.Lean, 16, 0.55);
+        Spring(ref _shown.ArmLeft, ref _vel.ArmLeft, t.ArmLeft, 28, 0.5);
+        Spring(ref _shown.ArmRight, ref _vel.ArmRight, t.ArmRight, 28, 0.5);
         _shown.EyeX = Ease(_shown.EyeX, t.EyeX, 45);   // fast: eyes jump (saccades) rather than glide
         _shown.EyeY = Ease(_shown.EyeY, t.EyeY, 45);
-        _shown.Bob = Ease(_shown.Bob, t.Bob, 22);
-        _shown.Squash = Ease(_shown.Squash, t.Squash, 20);
-        _shown.Flip = Ease(_shown.Flip, t.Flip, 16);
+        Spring(ref _shown.Bob, ref _vel.Bob, t.Bob, 44, 1);
+        Spring(ref _shown.Squash, ref _vel.Squash, t.Squash, 36, 0.6);
+        Spring(ref _shown.Flip, ref _vel.Flip, t.Flip, 32, 1);
         for (var i = 0; i < 4; i++)
-            _shown.LegLift[i] = Ease(_shown.LegLift[i], t.LegLift[i], 26);
+        {
+            Spring(ref _shown.LegLift[i], ref _vel.LegLift[i], t.LegLift[i], 44, 1);
+            Spring(ref _shown.LegSwing[i], ref _vel.LegSwing[i], t.LegSwing[i], 40, 0.8);
+        }
 
+        // Small leans bend at the waist with the feet planted; big ones (knocked over) tip it whole.
+        var waist = _shown.Lean * 0.7 / (1 + Math.Pow(_shown.Lean / 25, 2));
+        _waist.Angle = waist;
+        _lean.Angle = _shown.Lean - waist;
         _yaw.Angle = _shown.Yaw + Sway;
         _pitch.Angle = -_shown.Pitch;
-        _lean.Angle = _shown.Lean;
         _bob.OffsetY = _shown.Bob;
         _flip.Angle = -_shown.Flip;
         _squash.ScaleY = 1 - _shown.Squash;
         _squash.ScaleX = _squash.ScaleZ = 1 + _shown.Squash * 0.5;   // keeps its volume
-        _armLeft.Angle = -_shown.ArmLeft;   // the left stub points to -X: raising it is clockwise
-        _armRight.Angle = _shown.ArmRight;
+        var trail = Math.Clamp(-_vel.Bob * 4, -25, 25);              // arms trail a hop: down going up, up coming down
+        _armLeft.Angle = -(_shown.ArmLeft + ArmSwing + trail);       // the left stub points to -X: raising it is clockwise
+        _armRight.Angle = _shown.ArmRight - ArmSwing + trail;
         // A new expression pops open from a squint and wiggles a moment.
         _sinceExpression += dt;
         var s = _sinceExpression;
@@ -189,8 +199,14 @@ public sealed class Mascot3D
         _eyeMove.OffsetX = _shown.EyeX + wiggle;
         _eyeMove.OffsetY = _shown.EyeY;
         _eyeLid.ScaleY = Math.Max(0.1, EyeOpen * pop * (1 - 0.7 * Drowsy));
+        StepProps(dt);
         for (var i = 0; i < 4; i++)
-            _legs[i].OffsetY = _shown.LegLift[i];
+        {
+            _legs[i].OffsetY = Math.Max(0, _shown.LegLift[i]);
+            _legSwing[i].Angle = _shown.LegSwing[i];
+            // The waist turn lifts the hip on one side by x*sin: that leg stretches, the other side's compress.
+            _legStretch[i].ScaleY = Math.Clamp(1 + (LegX[i] + 0.5) * Math.Sin(waist * Math.PI / 180) / 2.1, 0.5, 1.5);
+        }
     }
 
     // After a full turn, take the whole turns off both the shown and the target angle together, so
@@ -209,25 +225,14 @@ public sealed class Mascot3D
         Target.Flip -= turns;
     }
 
-    public bool Gun
-    {
-        get => Model.Children.Contains(_gun);
-        set
-        {
-            if (value == Gun) return;
-            if (value) Model.Children.Add(_gun);
-            else Model.Children.Remove(_gun);
-        }
-    }
-
     public bool Blush
     {
-        get => Model.Children.Contains(_blush);
+        get => _upper.Children.Contains(_blush);
         set
         {
             if (value == Blush) return;
-            if (value) Model.Children.Add(_blush);
-            else Model.Children.Remove(_blush);
+            if (value) _upper.Children.Add(_blush);
+            else _upper.Children.Remove(_blush);
         }
     }
 
@@ -245,44 +250,55 @@ public sealed class Mascot3D
         }
     }
 
-    // 5x5 glyphs, left eye then right eye ('#' = ink).
-    private static readonly (EyeShape, string[], string[])[] Glyphs =
-    [
-        (EyeShape.Happy,
-            [".....", "..#..", ".#.#.", "#...#", "....."],
-            [".....", "..#..", ".#.#.", "#...#", "....."]),
-        (EyeShape.Squint,
-            ["##...", "..##.", "....#", "..##.", "##..."],
-            ["...##", ".##..", "#....", ".##..", "...##"]),
-        (EyeShape.Star,
-            ["..#..", "#.#.#", ".###.", "#.#.#", "..#.."],
-            ["..#..", "#.#.#", ".###.", "#.#.#", "..#.."]),
-        (EyeShape.Dizzy,
-            ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
-            ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"]),
-        (EyeShape.Sleepy,
-            [".....", ".....", "#####", ".....", "....."],
-            [".....", ".....", "#####", ".....", "....."]),
-    ];
-
-    // Each glyph cell is a whole number of screen pixels (about 3/7 of a sprite pixel, so the glyphs
-    // grow with the pet), placed on whole screen pixels around the eye's centre (x = -3 / +3,
-    // y = 3.5), so the shapes stay crisp at any pixel size.
-    private static Model3DGroup GlyphEyes(string[] left, string[] right, int pixelSize, Material ink)
+    // "*", "x", "-": straight bars crossing at each eye's centre (x = -3 / +3, y = 3.5), rotated, so
+    // the strokes are smooth lines like the "> <" ones.
+    private static Model3DGroup CrossEyes(Material ink, double length, params double[] angles)
     {
-        var cellPx = Math.Max(3, (int)Math.Round(pixelSize * 3.0 / 7));
-        var cell = (double)cellPx / pixelSize;
-        var rightX = Math.Floor(3 * pixelSize - 2.5 * cellPx) / pixelSize;   // left edge of the right glyph
-        var leftX = -rightX - 5 * cell;
-        var topY = (Math.Floor(3.5 * pixelSize - 2.5 * cellPx) + 5 * cellPx) / pixelSize;
-
+        const double T = 0.3;   // stroke thickness (sprite pixels)
         var group = new Model3DGroup();
-        foreach (var (rows, x0) in new[] { (left, leftX), (right, rightX) })
-            for (var r = 0; r < 5; r++)
-                for (var c = 0; c < 5; c++)
-                    if (rows[r][c] == '#')
-                        group.Children.Add(Block(x0 + c * cell, topY - (r + 1) * cell, 1.95,
-                            x0 + (c + 1) * cell, topY - r * cell, 2.2, ink, 0.02));
+        foreach (var cx in new[] { -3.0, 3.0 })
+            foreach (var angle in angles)
+            {
+                var bar = Block(-length / 2, -T / 2, 1.95, length / 2, T / 2, 2.2, ink, 0.02);
+                bar.Transform = new Transform3DGroup
+                {
+                    Children =
+                    {
+                        new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), angle)),
+                        new TranslateTransform3D(cx, 3.5, 0),
+                    },
+                };
+                group.Children.Add(bar);
+            }
+        return group;
+    }
+
+    // "> <": each eye is two straight bars meeting at a point aimed at the nose, around the eye
+    // centres (x = -3 / +3, y = 3.5). Rotated bars, so the strokes are smooth lines.
+    private static Model3DGroup ChevronEyes(Material ink)
+    {
+        const double W = 1.1, H = 1.0, T = 0.34;   // eye width, height, stroke thickness (sprite pixels)
+        var group = new Model3DGroup();
+        foreach (var cx in new[] { -3.0, 3.0 })
+        {
+            var tip = new System.Windows.Point(cx - Math.Sign(cx) * W / 2, 3.5);   // left eye points right, right eye left
+            foreach (var dy in new[] { H / 2, -H / 2 })
+            {
+                var end = new System.Windows.Point(cx + Math.Sign(cx) * W / 2, 3.5 + dy);
+                var len = (end - tip).Length;
+                var bar = Block(-T / 2, -T / 2, 1.95, len, T / 2, 2.2, ink, 0.02);   // from the tip along +x
+                bar.Transform = new Transform3DGroup
+                {
+                    Children =
+                    {
+                        new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1),
+                            Math.Atan2(end.Y - tip.Y, end.X - tip.X) * 180 / Math.PI)),
+                        new TranslateTransform3D(tip.X, tip.Y, 0),
+                    },
+                };
+                group.Children.Add(bar);
+            }
+        }
         return group;
     }
 

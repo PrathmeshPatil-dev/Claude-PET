@@ -79,6 +79,15 @@ public partial class TalkWindow : Window
         }
     }
 
+    // The pet keeps this one bubble for life: Alt+F4 (or any WM_CLOSE) hides it instead, since a closed
+    // window can never Show() again and every right-click/hotkey after would fail. App shutdown ignores Cancel.
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        e.Cancel = true;
+        Hide();
+        Dismissed?.Invoke();
+    }
+
     private void OnDeactivated(object? sender, EventArgs e)
     {
         if (InputRow.Visibility == Visibility.Visible)

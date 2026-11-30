@@ -8,7 +8,8 @@ public enum PetCommandKind
     Unknown, Help, Quit,
     Stay, Roam,
     Wave, TurnAround, Cheer, Hide, PeekWindow, LookUp, LookDown, LookAround,
-    Dash, Climb, Tour, Sit, Sleep, Backflip, Frontflip, Spin, Dance, Stretch, Trip, Follow, Gun, Draw, Summon, Fight,
+    Dash, Climb, Tour, Sit, Sleep, Backflip, Frontflip, Spin, Dance, Stretch, Trip, Follow, Summon,
+    Think, Shades, Coffee, Music, Read,
     Terminal, VsCode, Open, Screenshot, Snip, Lock, AskClaude, SnapHistory, NeverSleep, AllowSleep,
 }
 
@@ -64,8 +65,7 @@ public static class CommandParser
             return new(PetCommandKind.NeverSleep);
         if (Has(s, "terminal|cmd|powershell|console|command prompt")) return new(PetCommandKind.Terminal, Where(s));
         if (Has(s, "vs code|vscode|visual studio code|code")) return new(PetCommandKind.VsCode, Where(s));
-        if (Has(s, "stop following|unfollow|stop chasing|leave it|stop drawing|erase|clean up|clear")) return new(PetCommandKind.Roam);
-        if (Has(s, "draw|drawing|paint|doodle|scribble")) return new(PetCommandKind.Draw);
+        if (Has(s, "stop following|unfollow|stop chasing|leave it")) return new(PetCommandKind.Roam);
         var summon = Regex.Match(s, @"\bsumm?i?ons?\b\D*(\d+)?");
         if (summon.Success) return new(PetCommandKind.Summon, summon.Groups[1].Value);
         if (Has(s, "follow|follow me|chase|come here|come")) return new(PetCommandKind.Follow);
@@ -78,12 +78,15 @@ public static class CommandParser
         if (Has(s, "backflip|back flip")) return new(PetCommandKind.Backflip);
         if (Has(s, "frontflip|front flip|flip|somersault")) return new(PetCommandKind.Frontflip);
         if (Has(s, "sleep|nap|snooze|rest")) return new(PetCommandKind.Sleep);
-        if (Has(s, "gun")) return new(PetCommandKind.Gun);
-        if (Has(s, "fight|battle|duel|spar|versus|vs")) return new(PetCommandKind.Fight);
         if (Has(s, "sit|sit down|take a seat")) return new(PetCommandKind.Sit);
         if (Has(s, "dance|dancing|boogie")) return new(PetCommandKind.Dance);
         if (Has(s, "spin|twirl")) return new(PetCommandKind.Spin);
         if (Has(s, "stretch|yawn")) return new(PetCommandKind.Stretch);
+        if (Has(s, "think|thinking|ponder|idea")) return new(PetCommandKind.Think);
+        if (Has(s, "shades|sunglasses|glasses|cool|swag|excited")) return new(PetCommandKind.Shades);
+        if (Has(s, "coffee|tea|mug|sip")) return new(PetCommandKind.Coffee);
+        if (Has(s, "music|headphones|song|vibe|vibing|jam")) return new(PetCommandKind.Music);
+        if (Has(s, "read|reading|book")) return new(PetCommandKind.Read);
         if (Has(s, "trip|fall|fail|slip")) return new(PetCommandKind.Trip);
         if (Has(s, "roam|wander|walk around|move around|go play|play|walk|explore|be free")) return new(PetCommandKind.Roam);
         if (Has(s, "look up")) return new(PetCommandKind.LookUp);

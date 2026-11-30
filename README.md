@@ -2,7 +2,7 @@
 
 <img src="https://capsule-render.vercel.app/api?type=waving&height=220&color=0:1a0f0a,50:8a3b1f,100:d97757&text=CLAUDE%20PET&fontColor=ffffff&fontSize=78&fontAlignY=38&desc=a%20desktop%20companion%20that%20talks%20to%20Claude%20Code&descAlignY=60&descSize=18&animation=fadeIn" width="100%"/>
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=18&duration=2600&pause=900&color=D97757&center=true&vCenter=true&width=720&lines=%3E+snap+in+mes3%3A+why+is+this+failing%3F;%3E+open+terminal+in+this+folder;%3E+backflip+%C2%B7+dance+%C2%B7+summon+30+%C2%B7+fight;%3E+walks+on+your+windows.+literally." alt="typing"/>
+<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=18&duration=2600&pause=900&color=D97757&center=true&vCenter=true&width=720&lines=%3E+snap+in+mes3%3A+why+is+this+failing%3F;%3E+open+terminal+in+this+folder;%3E+backflip+%C2%B7+dance+%C2%B7+summon+30+%C2%B7+shades;%3E+walks+on+your+windows.+literally." alt="typing"/>
 
 <br/>
 
@@ -10,7 +10,7 @@
 ![WPF](https://img.shields.io/badge/WPF-3D%20mascot-1a0f0a?style=for-the-badge&logo=windows&logoColor=d97757&labelColor=1a0f0a)
 ![C#](https://img.shields.io/badge/C%23-nullable-1a0f0a?style=for-the-badge&logo=sharp&logoColor=d97757&labelColor=1a0f0a)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-CLI-1a0f0a?style=for-the-badge&logo=anthropic&logoColor=d97757&labelColor=1a0f0a)
-![Tests](https://img.shields.io/badge/tests-87%20passing-1a0f0a?style=for-the-badge&logo=xunit&logoColor=3fb950&labelColor=1a0f0a)
+![Tests](https://img.shields.io/badge/tests-91%20passing-1a0f0a?style=for-the-badge&logo=xunit&logoColor=3fb950&labelColor=1a0f0a)
 ![Windows](https://img.shields.io/badge/Windows-only-1a0f0a?style=for-the-badge&logo=windows11&logoColor=d97757&labelColor=1a0f0a)
 
 </div>
@@ -33,11 +33,11 @@ It roams, climbs onto your windows, rides them when you drag them, and can do th
 
 | Signal | Value |
 |:--|:--|
-| Commands understood | **36** kinds, parsed from plain English |
-| Unit tests | **87 / 87 passing** (xUnit) |
+| Commands understood | **38** kinds, parsed from plain English |
+| Unit tests | **91 / 91 passing** (xUnit) |
 | Global hotkeys | **3** · `Ctrl+Alt+Space` · `Ctrl+Alt+P` · `Ctrl+Alt+C` |
 | Eye expressions | **7** · normal · happy · squint · star · dizzy · sleepy · white |
-| Fight rounds | **9** incl. thunder finisher: hit-stop, knockback, sparks, screen shake |
+| 3D props | **6** · wayfarer shades · coffee mug · headphones · book · thought bubbles · light bulb |
 | Snap history | encrypted at rest with **Windows DPAPI** |
 | Remote Control in snap sessions | **forced off** |
 
@@ -85,8 +85,8 @@ It roams, climbs onto your windows, rides them when you drag them, and can do th
 ### 🎮 Personality
 - `wave` `cheer` `dash` `climb` `tour` `sit` `sleep`
 - `backflip` `front flip` `spin` `dance` `stretch` `trip`
-- `follow me` · `draw` · `summon [20/30]` friends
-- `fight`: a dark twin drops in on a lightning bolt
+- `follow me` · `summon [20/30]` friends
+- Bored? It `think`s (bubbles, then a light bulb), gets excited and puts on `shades`, sips `coffee`, vibes to `music`, `read`s a book
 - Blushes under the mouse, then fades so it never blocks you; dozes when you're away
 
 </td>
@@ -108,7 +108,7 @@ flowchart LR
     S --> C[ClaudeSession<br/>wt.exe → claude --session-id]
     C -->|tails transcript .jsonl| B[Speech bubble]
     C --> H[(SnapHistory<br/>DPAPI)]
-    P --> W[PetWindow<br/>Mascot3D · Eyes · Ledges · Fight]
+    P --> W[PetWindow<br/>Mascot3D · Props · Eyes · Ledges]
     W --> O[Overlay<br/>click-through FX layer]
 ```
 
@@ -120,7 +120,7 @@ flowchart LR
 
 ```bash
 dotnet run --project ClaudePet       # start the pet
-dotnet test                          # 87 tests
+dotnet test                          # 91 tests
 ```
 
 Settings live in `%APPDATA%\ClaudePet\settings.json`, written with defaults on first run. Add your own **folders, apps and links** there so the pet knows them by name (`open terminal in mes3`).

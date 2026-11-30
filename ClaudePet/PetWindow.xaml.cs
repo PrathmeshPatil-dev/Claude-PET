@@ -77,7 +77,7 @@ public partial class PetWindow : Window
         InitializeComponent();
         _settings = settings;
         _actions = new PetActions(settings);
-        _pet = new Mascot3D(settings.PixelSize);
+        _pet = new Mascot3D();
         _t = _pet.Target;
 
         _shadow = new Ellipse
@@ -270,10 +270,7 @@ public partial class PetWindow : Window
                 Do(PeekBehindWindowAsync);
                 return "Peekaboo!";
             case PetCommandKind.Dash: Do(DashAsync); return "Zoom!";
-            case PetCommandKind.Gun: Do(GunAsync); return null;
-            case PetCommandKind.Fight: Do(FightAsync); return null;
             case PetCommandKind.SnapHistory: return SnapHistoryText();
-            case PetCommandKind.Draw: Do(DrawAsync); return "Art time! (say \"stop drawing\" to clean up)";
             case PetCommandKind.Summon:
                 var count = int.TryParse(cmd.Target, out var n) ? Math.Clamp(n, 1, 50) : 20 + _rng.Next(11);
                 Do(ct => SummonAsync(count, ct));
@@ -290,6 +287,11 @@ public partial class PetWindow : Window
             case PetCommandKind.Spin: Do(SpinAsync); return null;
             case PetCommandKind.Dance: Do(DanceAsync); return "\u266A";
             case PetCommandKind.Stretch: Do(StretchAsync); return null;
+            case PetCommandKind.Think: Do(ThinkAsync); return null;
+            case PetCommandKind.Shades: Do(ShadesAsync); return null;
+            case PetCommandKind.Coffee: Do(CoffeeAsync); return null;
+            case PetCommandKind.Music: Do(MusicAsync); return null;
+            case PetCommandKind.Read: Do(ReadAsync); return null;
             case PetCommandKind.Trip: Do(TripAsync); return null;
             case PetCommandKind.LookUp: Do(ct => LookAsync(0, 0.5, 2, ct)); return null;
             case PetCommandKind.LookDown: Do(ct => LookAsync(0, -0.5, 2, ct)); return null;
@@ -315,8 +317,8 @@ public partial class PetWindow : Window
         "cheer  ·  hide  ·  peek  ·  look up / down / around\n" +
         "dash  ·  climb  ·  tour  ·  sit  ·  sleep  ·  backflip  ·  front flip\n" +
         "spin  ·  dance  ·  stretch  ·  trip\n" +
-        "follow me  ·  stop following  ·  gun\n" +
-        "draw  ·  stop drawing  ·  summon [20 / 30]  ·  fight\n" +
+        "think  ·  shades  ·  coffee  ·  music  ·  read\n" +
+        "follow me  ·  stop following  ·  summon [20 / 30]\n" +
         "snap [in mes3]  (drag to pick, then type: /lesgo + it -> Claude)  ·  snap history\n" +
         "Ctrl+Alt+C  Claude or Snap menu, then folder, then your text\n" +
         "Names live in %APPDATA%\\ClaudePet\\settings.json";
@@ -781,34 +783,27 @@ public partial class PetWindow : Window
             await Pick(ct, _settings.Roam
                 ?
                 [
-                    (30, WalkSomewhereAsync), (12, TourAsync), (6, DashAsync), (9, LookAroundAsync), (6, WaveAsync),
-                    (6, WatchScreenAsync), (4, CheerAsync), (6, HideAndPeekAsync), (6, PeekBehindWindowAsync),
-                    (8, ClimbAsync), (5, c => SitAsync(4 + _rng.NextDouble() * 4, c)), (3, SleepAsync),
-                    (3, c => FlipAsync(1, c)), (3, c => FlipAsync(-1, c)), (3, SpinAsync),
-                    (3, DanceAsync), (3, StretchAsync), (2, TripAsync),
+                    WalkSomewhereAsync, TourAsync, DashAsync, LookAroundAsync, WaveAsync,
+                    WatchScreenAsync, CheerAsync, HideAndPeekAsync, PeekBehindWindowAsync,
+                    ClimbAsync, c => SitAsync(4 + _rng.NextDouble() * 4, c), SleepAsync,
+                    c => FlipAsync(1, c), c => FlipAsync(-1, c), SpinAsync,
+                    DanceAsync, StretchAsync, TripAsync,
+                    ThinkAsync, ShadesAsync, CoffeeAsync, MusicAsync, ReadAsync,
                 ]
                 :
                 [
                     // Staying: tricks on the spot only.
-                    (14, LookAroundAsync), (6, WaveAsync), (6, WatchScreenAsync), (4, CheerAsync),
-                    (7, c => SitAsync(4 + _rng.NextDouble() * 4, c)), (4, SleepAsync),
-                    (3, c => FlipAsync(1, c)), (3, c => FlipAsync(-1, c)), (3, SpinAsync),
-                    (3, DanceAsync), (3, StretchAsync),
+                    LookAroundAsync, WaveAsync, WatchScreenAsync, CheerAsync,
+                    c => SitAsync(4 + _rng.NextDouble() * 4, c), SleepAsync,
+                    c => FlipAsync(1, c), c => FlipAsync(-1, c), SpinAsync,
+                    DanceAsync, StretchAsync,
+                    ThinkAsync, ShadesAsync, CoffeeAsync, MusicAsync, ReadAsync,
                 ]);
         }
     }
 
-    private Task Pick(CancellationToken ct, (int Weight, Func<CancellationToken, Task> Trick)[] tricks)
-    {
-        var roll = _rng.Next(tricks.Sum(t => t.Weight));
-        foreach (var (weight, trick) in tricks)
-        {
-            if (roll < weight)
-                return trick(ct);
-            roll -= weight;
-        }
-        return Task.CompletedTask;
-    }
+    // Every trick in the list equally likely.
+    private Task Pick(CancellationToken ct, Func<CancellationToken, Task>[] tricks) => tricks[_rng.Next(tricks.Length)](ct);
 
     // Back to standing still, facing you, on top of everything - whatever the last trick left behind.
     private async Task RecoverAsync(CancellationToken ct)
@@ -818,6 +813,7 @@ public partial class PetWindow : Window
         _sit = 0;
         _pet.Drowsy = 0;
         _pet.Expression = EyeShape.Normal;
+        _pet.DropProps();
         if (_peeking)
         {
             Topmost = true;
@@ -840,7 +836,7 @@ public partial class PetWindow : Window
         if (_y > FloorY + 2)
             _y = FloorY;   // interrupted while ducking below the screen
         if (!_userPlaced && !_perched && _y < FloorY - 2)
-            await FlyAsync(0, 0, ct);   // left in mid-air (drawing, hanging on the pointer, a climb, its window gone): fall
+            await FlyAsync(0, 0, ct);   // left in mid-air (hanging on the pointer, a climb, its window gone): fall
         await Wait(0.35, ct);
     }
 
@@ -907,122 +903,12 @@ public partial class PetWindow : Window
         await Wait(0.35, ct);
     }
 
-    // Only on command: stares straight out, rifle held level in both hands, and warns you off the screen.
-    private async Task GunAsync(CancellationToken ct)
-    {
-        _t.Yaw = _t.Pitch = _t.Lean = 0;
-        _t.EyeX = _t.EyeY = 0;
-        _pet.Expression = EyeShape.White;
-        try
-        {
-            await Wait(0.3, ct);
-            _pet.Gun = true;
-            _t.ArmLeft = _t.ArmRight = -15;   // both hands down on the rifle
-            _t.Squash = 0.1;                  // a little crouch as it shoulders it
-            await Wait(0.15, ct);
-            _t.Squash = 0;
-            _talk.Say(this, "Stay off the screen. Stay away from the screen... or I will find you.", 4.5);
-            await Wait(4.2, ct);
-            _pet.Gun = false;
-            _t.ArmLeft = _t.ArmRight = 0;
-            _pet.Expression = EyeShape.Normal;
-            await Wait(0.4, ct);
-        }
-        finally
-        {
-            _pet.Gun = false;
-            _t.ArmLeft = _t.ArmRight = 0;
-        }
-    }
-
     // The overlay over this screen, just under the pet.
     private void ShowOverlay()
     {
         _fx.Cover(WorkArea());
         Topmost = false;   // back on top of it
         Topmost = true;
-    }
-
-    // Unit-sized shapes to draw, traced as k goes 0 -> 1.
-    private static readonly Func<double, Vector>[] Doodles =
-    [
-        k => new(Math.Cos(2 * Math.PI * k), Math.Sin(2 * Math.PI * k)),                               // circle
-        k => new(k * Math.Cos(6 * Math.PI * k), k * Math.Sin(6 * Math.PI * k)),                       // spiral
-        k =>                                                                                         // star
-        {
-            var i = Math.Min((int)(k * 5), 4);
-            var f = k * 5 - i;
-            static Vector V(int j) => new(Math.Cos((-90 + 144 * j) * Math.PI / 180), Math.Sin((-90 + 144 * j) * Math.PI / 180));
-            return V(i) + (V(i + 1) - V(i)) * f;
-        },
-        k =>                                                                                         // heart
-        {
-            var a = 2 * Math.PI * k;
-            return new(16 * Math.Pow(Math.Sin(a), 3) / 17,
-                -(13 * Math.Cos(a) - 5 * Math.Cos(2 * a) - 2 * Math.Cos(3 * a) - Math.Cos(4 * a)) / 17);
-        },
-        k => new(2 * k - 1 - 0.3 * Math.Sin(10 * Math.PI * k), 0.3 * Math.Cos(10 * Math.PI * k)),     // loops
-        k => new(2 * k - 1, 0.45 * Math.Sin(6 * Math.PI * k)),                                        // wave
-        k => new(Math.Cos(6 * Math.PI * k) * Math.Cos(2 * Math.PI * k), Math.Cos(6 * Math.PI * k) * Math.Sin(2 * Math.PI * k)),   // flower
-    ];
-
-    private static readonly Color[] Inks =
-    [
-        Mascot3D.Clay, Color.FromRgb(0x4F, 0x9D, 0xFF), Color.FromRgb(0x3D, 0xD6, 0x8C), Color.FromRgb(0xFF, 0xC8, 0x3D),
-        Color.FromRgb(0xC0, 0x7C, 0xFF), Color.FromRgb(0xFF, 0x5C, 0x8A),
-    ];
-
-    // Only on command: flies all over the screen drawing with its right hand - circles, stars,
-    // hearts, spirals - until the next command, which fades the drawing away.
-    private async Task DrawAsync(CancellationToken ct)
-    {
-        _fx.Held = true;
-        ShowOverlay();
-        var wa = WorkArea();
-        var u = Unit;
-        var hand = new Vector(Size / 2 + 6 * u, 9 * u);   // the right hand, from the window's top-left
-        void HandAt(Point p) => (_x, _y) = (p.X - hand.X, p.Y - hand.Y);
-
-        _legsByTrick = true;
-        _pet.Expression = EyeShape.Happy;
-        try
-        {
-            for (var n = 0; ; n++)
-            {
-                var r = 60 + _rng.NextDouble() * 140;
-                var c = new Point(
-                    wa.Left + 40 + r + _rng.NextDouble() * Math.Max(1, wa.Width - 80 - 2 * r),
-                    wa.Top + 100 + r + _rng.NextDouble() * Math.Max(1, wa.Height - 130 - 2 * r));
-                var doodle = Doodles[_rng.Next(Doodles.Length)];
-
-                // Pen up: fly over to where the shape starts.
-                var from = new Point(_x, _y) + hand;
-                var to = c + doodle(0) * r;
-                _t.ArmRight = 0;
-                _t.EyeX = Math.Clamp((to.X - from.X) / 300, -0.6, 0.6);
-                await Animate(0.35 + (to - from).Length / 1400, k => HandAt(from + (to - from) * k), ct);
-
-                // Pen down: trace it.
-                _t.ArmRight = 15;
-                _fx.PenDown(Inks[n % Inks.Length]);
-                await Animate(1.6 + r / 120, k =>
-                {
-                    var p = c + doodle(k) * r;
-                    HandAt(p);
-                    _fx.Draw(p);
-                    _t.EyeX = Math.Clamp((p.X - c.X) / r, -1, 1) * 0.5;
-                    _t.EyeY = -Math.Clamp((p.Y - c.Y) / r, -1, 1) * 0.4;
-                }, ct, linear: true);
-                _fx.PenUp();
-            }
-        }
-        finally
-        {
-            _fx.Erase();
-            _fx.Held = false;
-            _legsByTrick = false;
-            _t.ArmRight = _t.EyeX = _t.EyeY = 0;
-        }
     }
 
     // Only on command: gathers magic (arms up, star eyes, sparkles), then summons friends all over
@@ -1357,6 +1243,210 @@ public partial class PetWindow : Window
         }
     }
 
+    // Bored: hand to its chin, eyes up and away, thought bubbles rise one by one... then the idea
+    // lands - a glowing bulb pops up, star eyes, a finger in the air and a little hop.
+    private async Task ThinkAsync(CancellationToken ct)
+    {
+        try
+        {
+            _t.ArmRight = 78;   // hand up by its face
+            _t.Yaw = -10;
+            _t.Lean = -4;
+            _t.Pitch = 5;
+            _t.EyeX = -0.4;
+            _t.EyeY = 0.45;
+            for (var n = 1; n <= 3; n++)
+            {
+                await Wait(0.5, ct);
+                _pet.Thoughts = n;
+            }
+            await Animate(1.8, k => _t.ArmRight = 78 + 7 * Math.Sin(k * Math.PI * 6), ct, linear: true);   // tapping its chin
+            _t.EyeX = 0.35;
+            await Wait(0.7, ct);
+
+            _pet.Thoughts = 0;
+            _pet.Bulb = true;
+            _pet.Expression = EyeShape.Star;
+            _t.EyeX = _t.Yaw = _t.Lean = 0;
+            _t.ArmRight = 165;   // got it!
+            await JumpAsync(0.8, ct);
+            await Wait(1.1, ct);
+        }
+        finally
+        {
+            _pet.Thoughts = 0;
+            _pet.Bulb = false;
+            _pet.Expression = EyeShape.Normal;
+            _t.ArmRight = _t.Yaw = _t.Lean = _t.Pitch = _t.EyeX = _t.EyeY = 0;
+        }
+        await Wait(0.3, ct);
+    }
+
+    // Out of nowhere, overexcited: star eyes, bouncing, a spin... then it reaches up, slides black
+    // wayfarers down onto its face, leans back and nods. Cool. Shades off and back to normal.
+    private async Task ShadesAsync(CancellationToken ct)
+    {
+        try
+        {
+            _pet.Expression = EyeShape.Star;
+            for (var i = 0; i < 4; i++)
+            {
+                var side = i % 2 == 0 ? 1 : -1;
+                _t.ArmLeft = side > 0 ? 170 : 120;
+                _t.ArmRight = side > 0 ? 120 : 170;
+                _t.Lean = 8 * side;
+                await JumpAsync(0.75, ct);
+            }
+            _t.Lean = 0;
+            _t.Yaw += 360;
+            await Wait(0.5, ct);
+            _pet.WrapYaw();
+
+            _pet.Expression = EyeShape.Normal;
+            _t.ArmLeft = 0;
+            _t.ArmRight = 150;   // reaches up for them
+            await Wait(0.2, ct);
+            await Animate(0.45, k => _pet.Shades = Math.Max(0.001, k), ct);
+            _t.ArmRight = 0;
+            _t.Squash = 0.08;
+            await Wait(0.12, ct);
+            _t.Squash = 0;
+
+            _t.Pitch = 6;   // chin up, leaning back, one arm relaxed
+            _t.Lean = -6;
+            _t.Yaw = 12;
+            _t.ArmLeft = -30;
+            for (var i = 0; i < 2; i++)
+                await Animate(0.55, k => _t.Pitch = 6 - 7 * Math.Sin(Math.PI * k), ct);
+            await Wait(2.2, ct);
+
+            _t.ArmRight = 150;
+            await Wait(0.2, ct);
+            await Animate(0.4, k => _pet.Shades = 1 - k, ct);
+            _t.ArmRight = 0;
+        }
+        finally
+        {
+            _pet.Shades = 0;
+            _pet.Expression = EyeShape.Normal;
+            _t.ArmLeft = _t.ArmRight = _t.Lean = _t.Pitch = _t.Yaw = _t.Squash = 0;
+        }
+        await Wait(0.3, ct);
+    }
+
+    // A coffee break: a steaming mug in its hand, a couple of slow sips, a contented sigh after each.
+    private async Task CoffeeAsync(CancellationToken ct)
+    {
+        try
+        {
+            _pet.Mug = true;
+            _t.ArmRight = -8;
+            _t.Yaw = 10;
+            await Wait(1.4, ct);   // watching the steam
+            for (var i = 0; i < 2; i++)
+            {
+                _t.ArmRight = 62;   // up to its face, tilted
+                _t.Pitch = 9;
+                _t.EyeX = 0.3;
+                await Wait(0.35, ct);
+                _pet.Expression = EyeShape.Happy;
+                await Wait(0.9, ct);
+                _t.ArmRight = -8;
+                _t.Pitch = 0;
+                _t.EyeX = 0;
+                _t.Squash = 0.07;   // ahh
+                await Wait(0.3, ct);
+                _t.Squash = 0;
+                await Wait(1.0, ct);
+                _pet.Expression = EyeShape.Normal;
+                await Wait(0.6, ct);
+            }
+        }
+        finally
+        {
+            _pet.Mug = false;
+            _pet.Expression = EyeShape.Normal;
+            _t.ArmRight = _t.Yaw = _t.Pitch = _t.EyeX = _t.Squash = 0;
+        }
+        await Wait(0.3, ct);
+    }
+
+    // Headphones on, notes floating up: nods to the beat, sways, taps alternate feet.
+    private async Task MusicAsync(CancellationToken ct)
+    {
+        _pet.Headphones = true;
+        _pet.Expression = EyeShape.Happy;
+        _legsByTrick = true;
+        try
+        {
+            for (var beat = 0; beat < 12; beat++)
+            {
+                var side = beat % 2 == 0 ? 1 : -1;
+                _t.Lean = 4 * side;
+                _t.ArmLeft = side > 0 ? 25 : -10;
+                _t.ArmRight = side > 0 ? -10 : 25;
+                await Animate(0.42, k =>
+                {
+                    _t.Pitch = -7 * Math.Sin(Math.PI * k);   // the nod
+                    _hop = 0.15 * Math.Sin(Math.PI * k);
+                    for (var i = 0; i < 4; i++)
+                        _t.LegLift[i] = i == (side > 0 ? 3 : 0) ? 0.4 * Math.Sin(Math.PI * k) : 0;   // foot tap
+                }, ct);
+            }
+        }
+        finally
+        {
+            _legsByTrick = false;
+            for (var i = 0; i < 4; i++)
+                _t.LegLift[i] = 0;
+            _pet.Headphones = false;
+            _pet.Expression = EyeShape.Normal;
+            _t.Lean = _t.ArmLeft = _t.ArmRight = _t.Pitch = 0;
+            _hop = 0;
+        }
+        await Wait(0.3, ct);
+    }
+
+    // Reads a book: looks down, eyes run along the lines, turns the page, a little reaction now and then.
+    private async Task ReadAsync(CancellationToken ct)
+    {
+        try
+        {
+            _pet.Book = true;
+            _t.ArmLeft = _t.ArmRight = -20;   // holding it
+            _t.Pitch = -8;
+            _t.EyeY = -0.35;
+            for (var page = 0; page < 3; page++)
+            {
+                await Animate(2.4, k =>
+                {
+                    var line = k * 4;
+                    _t.EyeX = -0.45 + 0.9 * (line - Math.Floor(line));   // along a line, back to the start of the next
+                    _t.EyeY = -0.2 - 0.25 * k;
+                }, ct, linear: true);
+                if (page == 1)
+                {
+                    _pet.Expression = EyeShape.Happy;   // a good bit
+                    _t.Lean = 5;
+                    await Wait(0.7, ct);
+                    _pet.Expression = EyeShape.Normal;
+                    _t.Lean = 0;
+                }
+                _t.EyeX = 0.3;
+                await Animate(0.55, k => _pet.PageTurn = k, ct);
+                _pet.PageTurn = 0;
+            }
+        }
+        finally
+        {
+            _pet.Book = false;
+            _pet.PageTurn = 0;
+            _pet.Expression = EyeShape.Normal;
+            _t.ArmLeft = _t.ArmRight = _t.Pitch = _t.EyeX = _t.EyeY = _t.Lean = 0;
+        }
+        await Wait(0.3, ct);
+    }
+
     private async Task StretchAsync(CancellationToken ct)
     {
         _pet.Expression = EyeShape.Sleepy;
@@ -1420,14 +1510,29 @@ public partial class PetWindow : Window
     private async Task DanceAsync(CancellationToken ct)
     {
         _pet.Expression = EyeShape.Happy;
-        for (var beat = 0; beat < 8; beat++)
+        _legsByTrick = true;
+        try
         {
-            var side = beat % 2 == 0 ? 1 : -1;
-            _t.Lean = 10 * side;
-            _t.Yaw = 18 * side;
-            _t.ArmLeft = side > 0 ? 150 : 20;
-            _t.ArmRight = side > 0 ? 20 : 150;
-            await Animate(0.32, k => _hop = 0.7 * Math.Sin(Math.PI * k), ct);
+            for (var beat = 0; beat < 8; beat++)
+            {
+                var side = beat % 2 == 0 ? 1 : -1;
+                _t.Lean = 10 * side;
+                _t.Yaw = 18 * side;
+                _t.ArmLeft = side > 0 ? 150 : 20;
+                _t.ArmRight = side > 0 ? 20 : 150;
+                await Animate(0.32, k =>
+                {
+                    _hop = 0.7 * Math.Sin(Math.PI * k);
+                    for (var i = 0; i < 4; i++)   // weight on one side: the other side's feet step up
+                        _t.LegLift[i] = (i >= 2) == (side > 0) ? 0.5 * Math.Sin(Math.PI * k) : 0;
+                }, ct);
+            }
+        }
+        finally
+        {
+            _legsByTrick = false;
+            for (var i = 0; i < 4; i++)
+                _t.LegLift[i] = 0;
         }
         _t.Lean = _t.Yaw = _t.ArmLeft = _t.ArmRight = 0;
         await Wait(0.3, ct);
@@ -1760,7 +1865,11 @@ public partial class PetWindow : Window
             var (speed, lift) = _running ? (24.0, 0.8) : (9.0, 0.55);
             _walkPhase += dt * speed * Math.Max(_stride, 0.3);
             for (var i = 0; i < 4; i++)
-                _t.LegLift[i] = Math.Max(0, Math.Sin(_walkPhase + (i % 2) * Math.PI)) * lift * _stride;
+            {
+                var leg = _walkPhase + (i % 2) * Math.PI;
+                _t.LegLift[i] = Math.Max(0, Math.Sin(leg)) * lift * _stride;
+                _t.LegSwing[i] = -Math.Cos(leg) * (_running ? 28 : 18) * _stride;   // swings forward while lifted: a step, not a piston
+            }
             _t.Lean = Math.Sin(_walkPhase) * (_running ? 1.5 : 2.5) * _stride;
             _t.Bob = _hop + Math.Abs(Math.Sin(_walkPhase)) * (_running ? 0.45 : 0.3) * _stride;
         }
@@ -1770,12 +1879,16 @@ public partial class PetWindow : Window
             if (!_legsByTrick)
                 for (var i = 0; i < 4; i++)
                     _t.LegLift[i] = 1.6 * _sit;
+            for (var i = 0; i < 4; i++)
+                _t.LegSwing[i] = 0;
             _t.Bob = _hop - 1.6 * _sit + Math.Sin(now * (_sit > 0.5 ? 1.4 : 2.1)) * 0.1;   // breathing
         }
 
         // A slow idle sway, so you always see it's a solid thing, not a flat sprite.
         _sway += ((_walking || _peeking || _legsByTrick ? 0 : 1) - _sway) * (1 - Math.Exp(-2 * dt));
         _pet.Sway = Math.Sin(now * 0.7) * 9 * _sway;
+        var armSwing = _walking ? Math.Sin(_walkPhase) * (_running ? 16 : 10) * _stride : 0;   // arms keep time with the legs
+        _pet.ArmSwing += (armSwing - _pet.ArmSwing) * (1 - Math.Exp(-12 * dt));
         _pet.Step(dt);
         _fx.Step(dt);
         UpdateShadow();
