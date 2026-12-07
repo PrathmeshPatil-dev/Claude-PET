@@ -6,6 +6,13 @@ namespace ClaudePet;
 internal static class Native
 {
     public const int WM_HOTKEY = 0x0312;
+    public const int WM_POWERBROADCAST = 0x0218, PBT_POWERSETTINGCHANGE = 0x8013;
+    public static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new("6FE69556-704A-47A0-8F24-C28D936FDA47");
+
+    [DllImport("user32.dll")] public static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, in Guid setting, int flags);
+
+    // From a PBT_POWERSETTINGCHANGE lParam (POWERBROADCAST_SETTING: Guid, DataLength, Data): 0 off, 1 on, 2 dimmed.
+    public static int DisplayState(IntPtr lParam) => Marshal.ReadInt32(lParam, 20);
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_NOREPEAT = 0x4000;
     public const uint VK_SPACE = 0x20, VK_P = 0x50, VK_C = 0x43;
 

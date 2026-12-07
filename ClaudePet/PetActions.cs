@@ -125,37 +125,38 @@ public sealed class PetActions(Settings settings)
     }
 
     // Lid close = do nothing, idle sleep = never, on battery and plugged in. It's the Windows power
-    // plan, so it holds after the pet sleeps or quits, until "stop never sleep". The file keeps the
-    // old values to put back and doubles as the "it's on" flag.
-    private static readonly string NeverSleepFile = Path.Combine(Path.GetDirectoryName(SnapsFolder)!, "never-sleep.txt");
-    private static readonly (string Sub, string Setting)[] SleepSettings =
-        [("SUB_BUTTONS", "LIDACTION"), ("SUB_SLEEP", "STANDBYIDLE")];
-
+    // plan, so it holds after the pet sleeps, quits or restarts, until "stop never sleep".
+    // The state is always read from Windows (no flag file), so a restarted pet reports what's real.
+    // "Stop" writes fixed values rather than restoring saved ones: those used to put back "never"
+    // when another keep-awake app had already set it, so stop never actually stopped.
+    // ponytail: fixed sleep defaults (lid=sleep, idle 30 min AC / 15 min DC); add a setting if you want others.
     public string NeverSleep()
     {
-        if (File.Exists(NeverSleepFile))
-            return "Never sleep is already on.";
-        var old = SleepSettings.Select(s => $"{s.Sub} {s.Setting} {string.Join(" ", PowerValues(s.Sub, s.Setting))}");
-        Directory.CreateDirectory(Path.GetDirectoryName(NeverSleepFile)!);
-        File.WriteAllLines(NeverSleepFile, old);
-        foreach (var (sub, setting) in SleepSettings)
-            SetPower(sub, setting, 0, 0);
+        var now = ReadSleep();
+        if (now.IsNeverSleep)
+            return $"Never sleep is already on.\n{now}";
+        SetPower("SUB_BUTTONS", "LIDACTION", 0, 0);
+        SetPower("SUB_SLEEP", "STANDBYIDLE", 0, 0);
         PowerCfg("/setactive", "SCHEME_CURRENT");
-        return "Never sleep on. Close the lid, I'll keep the laptop awake. (say \"stop never sleep\")";
+        return $"Never sleep on (say \"stop never sleep\").\n{ReadSleep()}";
     }
 
     public string AllowSleep()
     {
-        if (!File.Exists(NeverSleepFile))
-            return "Never sleep isn't on.";
-        foreach (var line in File.ReadAllLines(NeverSleepFile))
-        {
-            var p = line.Split(' ');   // SUB SETTING ac dc
-            SetPower(p[0], p[1], uint.Parse(p[2]), uint.Parse(p[3]));
-        }
+        var now = ReadSleep();
+        if (!now.AnyNever)
+            return $"Never sleep is already off.\n{now}";
+        SetPower("SUB_BUTTONS", "LIDACTION", 1, 1);           // 1 = sleep
+        SetPower("SUB_SLEEP", "STANDBYIDLE", 30 * 60, 15 * 60);
         PowerCfg("/setactive", "SCHEME_CURRENT");
-        File.Delete(NeverSleepFile);
-        return "Never sleep off. Your laptop can sleep again.";
+        return $"Never sleep off. Your laptop can sleep again.\n{ReadSleep()}";
+    }
+
+    private static SleepState ReadSleep()
+    {
+        var lid = PowerValues("SUB_BUTTONS", "LIDACTION");
+        var idle = PowerValues("SUB_SLEEP", "STANDBYIDLE");
+        return new(lid[0], lid[1], idle[0], idle[1]);
     }
 
     // The last two hex values powercfg prints are the current AC and DC ones.
@@ -163,6 +164,24 @@ public sealed class PetActions(Settings settings)
         System.Text.RegularExpressions.Regex.Matches(PowerCfg("/qh", "SCHEME_CURRENT", sub, setting), @"0x([0-9a-fA-F]{8})")
             .TakeLast(2).Select(m => Convert.ToUInt32(m.Groups[1].Value, 16)).ToArray() is { Length: 2 } v
             ? v : throw new InvalidOperationException($"Couldn't read {setting} from powercfg.");
+
+    // Lid action and idle-sleep seconds, plugged in (Ac) and on battery (Dc), as Windows has them.
+    internal readonly record struct SleepState(uint LidAc, uint LidDc, uint IdleAc, uint IdleDc)
+    {
+        public bool IsNeverSleep => LidAc == 0 && LidDc == 0 && IdleAc == 0 && IdleDc == 0;
+        public bool AnyNever => LidAc == 0 || LidDc == 0 || IdleAc == 0 || IdleDc == 0;
+
+        public override string ToString() =>
+            $"Plugged in: lid {Lid(LidAc)}, sleep {Idle(IdleAc)}\nBattery: lid {Lid(LidDc)}, sleep {Idle(IdleDc)}";
+
+        // Index names as powercfg lists them for LIDACTION.
+        private static string Lid(uint v) => v switch
+        {
+            0 => "does nothing", 1 => "sleeps", 2 => "hibernates", 3 => "shuts down", _ => $"#{v}",
+        };
+
+        private static string Idle(uint seconds) => seconds == 0 ? "never" : $"after {seconds / 60} min";
+    }
 
     private static void SetPower(string sub, string setting, uint ac, uint dc)
     {

@@ -86,9 +86,11 @@ public class ClaudeSessionTests
     }
 
     [Fact]
-    public void Bubble_text_drops_markdown_and_is_cut_short()
+    public void Bubble_text_drops_markdown_and_caps_only_runaway_replies()
     {
         Assert.Equal("Use npm run build here.", ClaudeSession.ForBubble("Use `npm run build` **here**."));
-        Assert.Equal(423, ClaudeSession.ForBubble(new string('a', 1000)).Length);
+        Assert.Equal(1000, ClaudeSession.ForBubble(new string('a', 1000)).Length);   // the bubble scrolls: no cut
+        Assert.Equal(4003, ClaudeSession.ForBubble(new string('a', 5000)).Length);   // only a runaway reply is capped
+        Assert.Equal(163, ClaudeSession.ForBubble(new string('a', 1000), 160).Length);
     }
 }

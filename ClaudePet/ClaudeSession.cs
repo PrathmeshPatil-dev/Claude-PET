@@ -98,10 +98,11 @@ public static class ClaudeSession
     public static bool IsReading(string tool) => tool is "Read" or "Grep" or "Glob";
     public static bool IsAgent(string tool) => tool is "Agent" or "Task";
 
-    // Short enough for the bubble: markdown marks dropped, cut at about 420 characters.
-    public static string ForBubble(string text)
+    // For the bubble: markdown marks dropped, cut at `max` characters. The bubble scrolls, so the
+    // default cap only stops a runaway reply; step lines pass a small one to stay a line or two.
+    public static string ForBubble(string text, int max = 4000)
     {
         var s = text.Replace("**", "").Replace("`", "");
-        return s.Length <= 420 ? s : s[..420].TrimEnd() + "...";
+        return s.Length <= max ? s : s[..max].TrimEnd() + "...";
     }
 }

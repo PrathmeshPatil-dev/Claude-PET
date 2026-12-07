@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -97,6 +98,8 @@ public partial class PetWindow : Window
         Loaded += (_, _) => Start();
         Closed += (_, _) =>
         {
+            if (_agent is { HasExited: false })
+                _agent.Kill(entireProcessTree: true);   // a hidden agent must not keep driving the PC after the pet quits
             Native.UnregisterHotKey(_hwnd, HotkeyId);
             Native.UnregisterHotKey(_hwnd, ToggleHotkeyId);
             Native.UnregisterHotKey(_hwnd, ClaudeHotkeyId);
@@ -135,6 +138,7 @@ public partial class PetWindow : Window
         Resize(VisualTreeHelper.GetDpi(this).DpiScaleX);
 
         HwndSource.FromHwnd(_hwnd).AddHook(WndProc);
+        Native.RegisterPowerSettingNotification(_hwnd, Native.GUID_CONSOLE_DISPLAY_STATE, 0);   // screen off / on
         if (!Native.RegisterHotKey(_hwnd, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, Native.VK_SPACE))
             Dispatcher.BeginInvoke(() => _talk.Say(this, "Ctrl+Alt+Space is taken by another app; click me to talk instead.", 6));
         if (!Native.RegisterHotKey(_hwnd, ToggleHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, Native.VK_P))
@@ -168,7 +172,27 @@ public partial class PetWindow : Window
                 _ = ClaudeMenuAsync();
             handled = true;
         }
+        else if (msg == Native.WM_POWERBROADCAST && wParam.ToInt32() == Native.PBT_POWERSETTINGCHANGE)
+            OnDisplayState(Native.DisplayState(lParam));
         return IntPtr.Zero;
+    }
+
+    private bool _displayWasOff, _staleSurface;
+
+    // Screen off then on (standby, lid, timeout): WPF's transparent window can wake up drawing nothing,
+    // sometimes with an OutOfMemoryException, sometimes silently. Only a fresh process fixes it.
+    private void OnDisplayState(int state)
+    {
+        if (state == 0)
+            _displayWasOff = true;
+        else if (state == 1 && _displayWasOff)   // registering sends "on" once: that one is ignored
+        {
+            _displayWasOff = false;
+            if (IsVisible)
+                ((App)System.Windows.Application.Current).Restart();
+            else
+                _staleSurface = true;   // hidden with Ctrl+Alt+P: restart when it's shown, never on its own
+        }
     }
 
     private void Start()
@@ -203,8 +227,8 @@ public partial class PetWindow : Window
 
     public bool IsShown => IsVisible;
 
-    // Ctrl+Alt+P: off stops it completely (nothing animates while hidden); on, it comes back waving.
-    // The window keeps its handle while hidden, so both hotkeys keep working.
+    // Ctrl+Alt+P or tray: off stops it completely (nothing animates while hidden); on, it comes back waving.
+    // The window keeps its handle while hidden, so the hotkeys keep working.
     public void ToggleVisible()
     {
         if (IsVisible)
@@ -214,6 +238,8 @@ public partial class PetWindow : Window
             SavePosition();
             Hide();
         }
+        else if (_staleSurface)
+            ((App)System.Windows.Application.Current).Restart();   // the screen slept while hidden; the new process starts shown
         else
         {
             Show();
@@ -240,12 +266,27 @@ public partial class PetWindow : Window
                 await AskClaudeAsync(cmd);   // does its own talking
                 return;
             }
+            if (cmd.Kind == PetCommandKind.Agent)
+            {
+                await RunAgentAsync(cmd.Text);   // does its own talking
+                return;
+            }
+            if (cmd.Kind == PetCommandKind.Unknown)
+            {
+                await ChatAsync(text);   // not a command: just talk
+                return;
+            }
 
             var reply = cmd.Kind == PetCommandKind.Screenshot ? await ScreenshotAsync() : Execute(cmd);
             if (reply != null)
-                _talk.Say(this, reply, cmd.Kind == PetCommandKind.Help ? 12 : 4);
-            else
-                _talk.Hide();   // a trick needs no words, and the bubble would cover it
+                _talk.Say(this, reply, cmd.Kind switch
+                {
+                    PetCommandKind.Help => 12,
+                    PetCommandKind.NeverSleep or PetCommandKind.AllowSleep => 8,   // status lines to read
+                    _ => 4,
+                });
+            else if (!_talk.IsChatOpen)
+                _talk.Hide();   // a trick needs no words, and the bubble would cover it (an open chat stays)
         }
         catch (Exception ex)
         {
@@ -303,6 +344,7 @@ public partial class PetWindow : Window
             case PetCommandKind.Lock: return _actions.Lock();
             case PetCommandKind.NeverSleep: return _actions.NeverSleep();
             case PetCommandKind.AllowSleep: return _actions.AllowSleep();
+            case PetCommandKind.AgentStop: return StopAgent();
             default: return "I don't know that one yet. Type \"help\" to see what I can do.";
         }
     }
@@ -320,7 +362,10 @@ public partial class PetWindow : Window
         "think  ·  shades  ·  coffee  ·  music  ·  read\n" +
         "follow me  ·  stop following  ·  summon [20 / 30]\n" +
         "snap [in mes3]  (drag to pick, then type: /lesgo + it -> Claude)  ·  snap history\n" +
+        "agent <task>  (the local AI does it on this PC, no questions)  ·  agent stop\n" +
+        "anything else: we just chat (local model via Ollama; I swear, deal with it)\n" +
         "Ctrl+Alt+C  Claude or Snap menu, then folder, then your text\n" +
+        "Ctrl+Alt+P  hide / show me\n" +
         "Names live in %APPDATA%\\ClaudePet\\settings.json";
 
     private async Task<string> ScreenshotAsync() => $"Saved {await CaptureScreenAsync()}";
@@ -499,7 +544,7 @@ public partial class PetWindow : Window
             {
                 _snaps.AddReply(session, said.Text);
                 var say = ClaudeSession.ForBubble(said.Text);
-                _talk.Say(this, say, Math.Clamp(say.Length / 14.0, 5, 25));
+                _talk.Say(this, say, TalkWindow.ReadingTime(say));
             }
             if (said.EndOfTurn)
             {
@@ -514,6 +559,144 @@ public partial class PetWindow : Window
                 _agents.Remove(result);
             _mood = ClaudeMood.Thinking;   // your prompt, or tool results coming back: Claude thinks
         }
+    }
+
+    private Process? _agent;        // the local agent while it runs ("agent <task>"), one at a time
+    private bool _agentStopped;     // "agent stop" ended it, so its last line is not an answer
+
+    // Runs the local agent once, hidden: each step shows in the bubble while the pet thinks, then
+    // the answer. With no answer (Ollama down, a crash) it says the agent's last line instead.
+    private async Task RunAgentAsync(string task)
+    {
+        if (task.Length == 0)
+        {
+            _talk.Say(this, "Tell it what to do: agent <task>", 4);
+            return;
+        }
+        if (_agent != null)
+        {
+            _talk.Say(this, "The agent is still busy. Say \"agent stop\" first.", 4);
+            return;
+        }
+        if (!File.Exists(Path.Combine(_settings.AgentFolder, LocalAgent.Script)))
+        {
+            _talk.Say(this, $"No {LocalAgent.Script} in {_settings.AgentFolder} (AgentFolder in my settings.json).", 6);
+            return;
+        }
+
+        using var agent = Process.Start(LocalAgent.StartInfo(_settings.AgentFolder, task))!;
+        (_agent, _agentStopped) = (agent, false);
+        var started = Stopwatch.StartNew();
+        using var swearing = new CancellationTokenSource();
+        _status = "";
+        _ = SwearAsync(swearing.Token);
+        Do(WatchScreenAsync);
+        (_mood, _moodAt) = (ClaudeMood.Thinking, _clock.Elapsed.TotalSeconds);
+        try
+        {
+            var errors = agent.StandardError.ReadToEndAsync();   // drained alongside, so a full pipe never blocks the agent
+            string? answer = null;
+            var last = "";
+            while (await agent.StandardOutput.ReadLineAsync() is { } line)
+            {
+                _moodAt = _clock.Elapsed.TotalSeconds;
+                if (line.Trim().Length > 0)
+                    last = line.Trim();
+                var said = LocalAgent.Parse(line);
+                if (answer != null)
+                    answer += "\n" + line;   // the answer can run over several lines
+                else if (said.Answer != null)
+                    answer = said.Answer;
+                else if (said.Tool != null)
+                {
+                    _status = ClaudeSession.ForBubble(said.Text, 160);   // a step stays a line or two under the status word
+                    _talk.Status(this, $"{PetChat.Working(_rng)}\n{_status}", 60);
+                }
+            }
+            await agent.WaitForExitAsync();
+            var error = (await errors).Trim();
+            swearing.Cancel();
+
+            var say = _agentStopped ? "Agent stopped."
+                : answer ?? (last.Length > 0 ? last : error.Length > 0 ? error.Split('\n')[^1] : $"The agent quit (exit {agent.ExitCode}).");
+            say = $"{ClaudeSession.ForBubble(say.Trim())}\n(fucked around for {started.Elapsed.TotalSeconds:0}s)";
+            _talk.Say(this, say, TalkWindow.ReadingTime(say));
+            AskForPeek();   // peeks up if it's hiding from a full-screen app
+        }
+        finally
+        {
+            swearing.Cancel();
+            _mood = ClaudeMood.None;
+            _agent = null;
+        }
+    }
+
+    private string _status = "";   // the agent's current step, shown under the status word
+
+    // Claude-style swearing status words in the bubble while a model works, a new one every few seconds.
+    private async Task SwearAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)   // a delay that finished just before the answer must not cover it
+            {
+                _talk.Status(this, PetChat.Working(_rng) + (_status.Length > 0 ? "\n" + _status : ""), 10);
+                await Task.Delay(3500, ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the model answered
+        }
+    }
+
+    private PetChat? _chat;   // keeps the conversation while the pet runs
+    private bool _chatting;
+
+    // Anything that isn't a command: small talk with the local model, in character. Talk only:
+    // the chat has no tools, so nothing said here can run anything.
+    private async Task ChatAsync(string text)
+    {
+        if (_chatting)
+        {
+            _talk.Say(this, "Hold your damn horses, I'm still thinking.", 3);
+            return;
+        }
+        _chat ??= new PetChat(_settings.OllamaUrl, _settings.ChatModel);
+        _chatting = true;
+        (_mood, _moodAt) = (ClaudeMood.Thinking, _clock.Elapsed.TotalSeconds);
+        using var swearing = new CancellationTokenSource();
+        _status = "";
+        _ = SwearAsync(swearing.Token);
+        string say;
+        try
+        {
+            say = ClaudeSession.ForBubble(await _chat.ReplyAsync(text));
+        }
+        catch (HttpRequestException)
+        {
+            say = "Ollama isn't running, dumbass. Start it from the Start menu (or type \"help\" for my commands).";
+        }
+        catch (TaskCanceledException)
+        {
+            say = "The model took forever. Screw it, try again.";
+        }
+        finally
+        {
+            swearing.Cancel();
+            _chatting = false;
+            _mood = ClaudeMood.None;
+        }
+        _talk.Say(this, say, TalkWindow.ReadingTime(say));
+    }
+
+    private string StopAgent()
+    {
+        if (_agent is not { HasExited: false })
+            return "The agent isn't running.";
+        _agentStopped = true;
+        _agent.Kill(entireProcessTree: true);   // uv, Python and whatever PowerShell or browser it started
+        return "Stopping the agent...";
     }
 
     // The last few snaps, newest first.

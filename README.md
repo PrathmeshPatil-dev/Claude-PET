@@ -10,7 +10,7 @@
 ![WPF](https://img.shields.io/badge/WPF-3D%20mascot-1a0f0a?style=for-the-badge&logo=windows&logoColor=d97757&labelColor=1a0f0a)
 ![C#](https://img.shields.io/badge/C%23-nullable-1a0f0a?style=for-the-badge&logo=sharp&logoColor=d97757&labelColor=1a0f0a)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-CLI-1a0f0a?style=for-the-badge&logo=anthropic&logoColor=d97757&labelColor=1a0f0a)
-![Tests](https://img.shields.io/badge/tests-91%20passing-1a0f0a?style=for-the-badge&logo=xunit&logoColor=3fb950&labelColor=1a0f0a)
+![Tests](https://img.shields.io/badge/tests-112%20passing-1a0f0a?style=for-the-badge&logo=xunit&logoColor=3fb950&labelColor=1a0f0a)
 ![Windows](https://img.shields.io/badge/Windows-only-1a0f0a?style=for-the-badge&logo=windows11&logoColor=d97757&labelColor=1a0f0a)
 
 </div>
@@ -23,7 +23,7 @@
 
 It roams, climbs onto your windows, rides them when you drag them, and can do things on your PC when you type plain sentences. Most importantly, it **snaps your screen and hands it to Claude Code**: pick a region, type your question, and a real `claude` session opens in the right folder. The pet relays the replies in its speech bubble.
 
-> 🔐 **Nothing you type is ever run as a shell command.** The parser can only pick one of a fixed set of actions.
+> 🔐 **Nothing you type is ever run as a shell command, except after `agent`.** The parser can only pick one of a fixed set of actions. `agent <task>` is the one exception: it hands your text to the local AI agent, which runs PowerShell, the browser, the mouse and keyboard **without asking**.
 
 ---
 
@@ -33,8 +33,8 @@ It roams, climbs onto your windows, rides them when you drag them, and can do th
 
 | Signal | Value |
 |:--|:--|
-| Commands understood | **38** kinds, parsed from plain English |
-| Unit tests | **91 / 91 passing** (xUnit) |
+| Commands understood | **40** kinds, parsed from plain English |
+| Unit tests | **112 / 112 passing** (xUnit) |
 | Global hotkeys | **3** · `Ctrl+Alt+Space` · `Ctrl+Alt+P` · `Ctrl+Alt+C` |
 | Eye expressions | **7** · normal · happy · squint · star · dizzy · sleepy · white |
 | 3D props | **6** · wayfarer shades · coffee mug · headphones · book · thought bubbles · light bulb |
@@ -78,6 +78,7 @@ It roams, climbs onto your windows, rides them when you drag them, and can do th
 - `open vs code [in ...]` · `open antigravity`
 - `open folder downloads` · named links
 - `take a screenshot` · `snip` · `lock the screen`
+- `agent <task>`: the local agent (`AgentFolder` in settings, an Ollama model) does it; steps and answer show in the bubble · `agent stop`
 
 </td>
 <td valign="top">
@@ -86,6 +87,8 @@ It roams, climbs onto your windows, rides them when you drag them, and can do th
 - `wave` `cheer` `dash` `climb` `tour` `sit` `sleep`
 - `backflip` `front flip` `spin` `dance` `stretch` `trip`
 - `follow me` · `summon [20/30]` friends
+- Type anything that isn't a command and it **chats back** through the local model (talk only, no tools), swearing the whole time; status words while it works: *Fucking around…*
+- The open bubble is a **chat**: your lines (`❯`) and its replies stack up and scroll, nothing times out; click elsewhere or `Esc` and it closes and forgets
 - Bored? It `think`s (bubbles, then a light bulb), gets excited and puts on `shades`, sips `coffee`, vibes to `music`, `read`s a book
 - Blushes under the mouse, then fades so it never blocks you; dozes when you're away
 
@@ -120,7 +123,7 @@ flowchart LR
 
 ```bash
 dotnet run --project ClaudePet       # start the pet
-dotnet test                          # 91 tests
+dotnet test                          # 112 tests
 ```
 
 Settings live in `%APPDATA%\ClaudePet\settings.json`, written with defaults on first run. Add your own **folders, apps and links** there so the pet knows them by name (`open terminal in mes3`).
@@ -128,8 +131,10 @@ Settings live in `%APPDATA%\ClaudePet\settings.json`, written with defaults on f
 | Hotkey | Does |
 |:--|:--|
 | `Ctrl+Alt+Space` | Talk to the pet (or right-click it) |
-| `Ctrl+Alt+P` | Hide / show; hidden means nothing animates |
+| `Ctrl+Alt+P` | Hide / show; hidden means nothing animates (restart is in the tray menu) |
 | `Ctrl+Alt+C` | Claude or Snap menu → folder → your text |
+
+After the screen sleeps (standby, lid, timeout) WPF can wake the pet frozen, so it restarts itself when the screen comes back on; if you hid it, it waits until you show it.
 
 ---
 

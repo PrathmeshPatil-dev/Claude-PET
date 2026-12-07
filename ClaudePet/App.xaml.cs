@@ -103,6 +103,7 @@ public partial class App : System.Windows.Application
         menu.Items.Add(startup);
         menu.Items.Add("Edit names (settings.json)", null, (_, _) =>
             Process.Start(new ProcessStartInfo(SettingsPath) { UseShellExecute = true }));
+        menu.Items.Add("Restart", null, (_, _) => Restart());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
 
         // The menu reflects changes made by talking to the pet ("stay", "go play").
@@ -126,7 +127,8 @@ public partial class App : System.Windows.Application
     private const string RestartArg = "--restart";
     private bool _restarting;
 
-    private void Restart()
+    // A fresh process: settings, window, hotkeys and tray all start over (tray Restart, after OOM, or the screen waking).
+    internal void Restart()
     {
         if (_restarting)
             return;

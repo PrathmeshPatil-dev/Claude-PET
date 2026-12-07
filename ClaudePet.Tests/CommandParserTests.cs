@@ -74,6 +74,27 @@ public class CommandParserTests
     }
 
     [Theory]
+    [InlineData(@"agent list the folders in D:\ME", @"list the folders in D:\ME")]   // the task as typed: case, path, words
+    [InlineData("Agent: Open Notepad please", "Open Notepad please")]
+    [InlineData("agent stop following me", "stop following me")]   // a task, not "agent stop"
+    [InlineData("agent", "")]
+    public void Agent_gets_the_task_as_typed(string text, string task)
+    {
+        Assert.Equal(new PetCommand(PetCommandKind.Agent, Text: task), CommandParser.Parse(text));
+    }
+
+    [Theory]
+    [InlineData("agent stop")]
+    [InlineData("stop agent")]
+    [InlineData("Stop the agent")]
+    public void Agent_stop(string text)
+    {
+        Assert.Equal(PetCommandKind.AgentStop, CommandParser.Parse(text).Kind);
+    }
+
+    [Theory]
+    [InlineData("hey")]               // goes to chat
+    [InlineData("tell me a joke")]    // goes to chat
     [InlineData("")]
     [InlineData("rm -rf everything")]
     [InlineData("format my disk")]

@@ -13,6 +13,9 @@ public sealed class Settings
     public double? FeetY { get; set; }
     public int PixelSize { get; set; } = 10; // screen pixels per sprite pixel: 10 = about 110 px wide
     public string? LastClaudeFolder { get; set; }   // offered first by the Ctrl+Alt+C menu
+    public string AgentFolder { get; set; } = @"D:\ME\software\local-agent";   // holds agent.py, for "agent <task>"
+    public string OllamaUrl { get; set; } = "http://127.0.0.1:11434";             // for chat: anything that isn't a command
+    public string ChatModel { get; set; } = "huihui_ai/qwen3-vl-abliterated:4b-instruct";   // the agent's model, so it stays loaded
 
     public Dictionary<string, string> Folders { get; set; } = new()
     {

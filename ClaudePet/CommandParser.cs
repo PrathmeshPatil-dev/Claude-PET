@@ -11,17 +11,25 @@ public enum PetCommandKind
     Dash, Climb, Tour, Sit, Sleep, Backflip, Frontflip, Spin, Dance, Stretch, Trip, Follow, Summon,
     Think, Shades, Coffee, Music, Read,
     Terminal, VsCode, Open, Screenshot, Snip, Lock, AskClaude, SnapHistory, NeverSleep, AllowSleep,
+    Agent, AgentStop,
 }
 
 // Target: a folder for Terminal / VsCode / AskClaude ("" = the front-most Explorer folder), or the
 // thing to open for Open (an app, a link or a folder, resolved by name in that order).
-// Text: what to ask Claude, exactly as typed ("" = ask for it after the screenshot).
+// Text: what to ask Claude, or the local agent's task, exactly as typed ("" = ask for it after the screenshot).
 public sealed record PetCommand(PetCommandKind Kind, string Target = "", string Text = "");
 
 // Plain sentences to commands. Only these commands exist: nothing typed is ever run as a shell
-// command, it can only pick one of the actions below.
+// command, it can only pick one of the actions below. The one exception is a task after "agent":
+// it goes to the local agent (LocalAgent), which runs PowerShell, the mouse and keyboard without asking.
 public static class CommandParser
 {
+    // "agent list my folders", "agent: open notepad" - read before the text is normalized, so the
+    // task reaches the agent as typed.
+    private static readonly Regex Agent = new(
+        @"^\s*agent\b\s*:?\s*(?<task>.*)$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
     private static readonly Regex Filler = new(
         @"\b(please|pls|can you|could you|would you|will you|for me|hey|claude|buddy|pet|now|quickly|just)\b",
         RegexOptions.Compiled);
@@ -40,6 +48,11 @@ public static class CommandParser
 
     public static PetCommand Parse(string text)
     {
+        if (Regex.IsMatch(text, @"^\s*(agent stop|stop (the )?agent)\s*$", RegexOptions.IgnoreCase))
+            return new(PetCommandKind.AgentStop);
+        var agent = Agent.Match(text);
+        if (agent.Success)
+            return new(PetCommandKind.Agent, Text: agent.Groups["task"].Value.Trim());
         if (Regex.IsMatch(text, @"^\s*(snap history|my snaps|snaps)\s*$", RegexOptions.IgnoreCase))
             return new(PetCommandKind.SnapHistory);
         var ask = AskClaude.Match(text);

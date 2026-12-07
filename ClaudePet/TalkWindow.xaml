@@ -8,14 +8,45 @@
         Deactivated="OnDeactivated">
     <!-- Terminal style, see Theme.cs. -->
     <Border Background="{x:Static pet:Theme.Panel}" BorderBrush="{x:Static pet:Theme.Accent}" BorderThickness="1"
-            CornerRadius="4" Padding="10,7" Margin="4" MaxWidth="380">
+            CornerRadius="4" Padding="10,7" Margin="4" MaxWidth="460">
         <StackPanel>
-            <TextBlock x:Name="Reply" TextWrapping="Wrap" FontSize="12.5"
-                       FontFamily="{x:Static pet:Theme.Mono}" Foreground="{x:Static pet:Theme.Text}" />
+            <!-- Long replies scroll (mouse wheel) instead of being cut; MaxHeight is set from the screen in code. -->
+            <ScrollViewer x:Name="ReplyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer.Resources>
+                    <!-- A thin dim thumb on the dark panel instead of the light Windows scrollbar. -->
+                    <Style TargetType="ScrollBar">
+                        <Setter Property="Width" Value="6" />
+                        <Setter Property="MinWidth" Value="6" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ScrollBar">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                        <Track.Thumb>
+                                            <Thumb>
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Border Background="{x:Static pet:Theme.Dim}" CornerRadius="3" />
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Track.Thumb>
+                                    </Track>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ScrollViewer.Resources>
+                <TextBlock x:Name="Reply" TextWrapping="Wrap" FontSize="12.5" Padding="0,0,8,0"
+                           FontFamily="{x:Static pet:Theme.Mono}" Foreground="{x:Static pet:Theme.Text}" />
+            </ScrollViewer>
+            <!-- "Fucking around…" while a model works in an open chat; the answer replaces it. -->
+            <TextBlock x:Name="StatusLine" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12.5" Margin="0,5,0,0"
+                       FontFamily="{x:Static pet:Theme.Mono}" Foreground="{x:Static pet:Theme.Dim}" />
             <DockPanel x:Name="InputRow" Margin="0,5,0,0">
                 <TextBlock Text="❯" DockPanel.Dock="Left" Margin="0,0,7,0" VerticalAlignment="Center"
                            FontFamily="{x:Static pet:Theme.Mono}" FontSize="13" Foreground="{x:Static pet:Theme.Accent}" />
-                <TextBox x:Name="Input" Width="300" FontSize="13" FontFamily="{x:Static pet:Theme.Mono}"
+                <!-- Left: a long reply widens the bubble, and a centred box would leave a gap after the prompt. -->
+                <TextBox x:Name="Input" Width="300" HorizontalAlignment="Left" FontSize="13" FontFamily="{x:Static pet:Theme.Mono}"
                          Background="Transparent" Foreground="{x:Static pet:Theme.Text}" CaretBrush="{x:Static pet:Theme.Accent}"
                          BorderThickness="0" Padding="0,1" KeyDown="OnKeyDown" />
             </DockPanel>
