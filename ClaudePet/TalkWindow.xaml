@@ -4,8 +4,7 @@
         xmlns:pet="clr-namespace:ClaudePet"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
-        SizeToContent="WidthAndHeight" ShowActivated="False"
-        Deactivated="OnDeactivated">
+        SizeToContent="WidthAndHeight" ShowActivated="False">
     <!-- Terminal style, see Theme.cs. -->
     <Border Background="{x:Static pet:Theme.Panel}" BorderBrush="{x:Static pet:Theme.Accent}" BorderThickness="1"
             CornerRadius="4" Padding="10,7" Margin="4" MaxWidth="460">
@@ -36,15 +35,31 @@
                         </Setter>
                     </Style>
                 </ScrollViewer.Resources>
-                <TextBlock x:Name="Reply" TextWrapping="Wrap" FontSize="12.5" Padding="0,0,8,0"
-                           FontFamily="{x:Static pet:Theme.Mono}" Foreground="{x:Static pet:Theme.Text}" />
+                <!-- One read-only text box per message (built in code), so any of it can be selected and copied. -->
+                <StackPanel x:Name="Messages" Margin="0,0,8,0" />
             </ScrollViewer>
             <!-- "Fucking around…" while a model works in an open chat; the answer replaces it. -->
             <TextBlock x:Name="StatusLine" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12.5" Margin="0,5,0,0"
                        FontFamily="{x:Static pet:Theme.Mono}" Foreground="{x:Static pet:Theme.Dim}" />
-            <DockPanel x:Name="InputRow" Margin="0,5,0,0">
+            <!-- Shown while a chat is open (Ask), collapsed when it's closed. -->
+            <DockPanel x:Name="InputRow" Margin="0,5,0,0" Visibility="Collapsed">
                 <TextBlock Text="❯" DockPanel.Dock="Left" Margin="0,0,7,0" VerticalAlignment="Center"
                            FontFamily="{x:Static pet:Theme.Mono}" FontSize="13" Foreground="{x:Static pet:Theme.Accent}" />
+                <!-- The chat stays until this (or Esc) closes it. -->
+                <Button DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" Focusable="False"
+                        Cursor="Hand" ToolTip="close the chat (Esc)" Click="OnCloseClick">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <TextBlock x:Name="X" Text="×" Background="Transparent" FontSize="14"
+                                       FontFamily="{x:Static pet:Theme.Mono}" Foreground="{x:Static pet:Theme.Dim}" />
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="X" Property="Foreground" Value="{x:Static pet:Theme.Accent}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <!-- Left: a long reply widens the bubble, and a centred box would leave a gap after the prompt. -->
                 <TextBox x:Name="Input" Width="300" HorizontalAlignment="Left" FontSize="13" FontFamily="{x:Static pet:Theme.Mono}"
                          Background="Transparent" Foreground="{x:Static pet:Theme.Text}" CaretBrush="{x:Static pet:Theme.Accent}"

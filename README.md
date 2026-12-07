@@ -88,7 +88,7 @@ It roams, climbs onto your windows, rides them when you drag them, and can do th
 - `backflip` `front flip` `spin` `dance` `stretch` `trip`
 - `follow me` · `summon [20/30]` friends
 - Type anything that isn't a command and it **chats back** through the local model (talk only, no tools), swearing the whole time; status words while it works: *Fucking around…*
-- The open bubble is a **chat**: your lines (`❯`) and its replies stack up and scroll, nothing times out; click elsewhere or `Esc` and it closes and forgets
+- The open bubble is a **chat**: your lines (`❯`) and its replies stack up and scroll, and any message can be selected and copied; it stays until you close it (`×` or `Esc`), then forgets
 - Bored? It `think`s (bubbles, then a light bulb), gets excited and puts on `shades`, sips `coffee`, vibes to `music`, `read`s a book
 - Blushes under the mouse, then fades so it never blocks you; dozes when you're away
 

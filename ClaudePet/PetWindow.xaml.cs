@@ -234,7 +234,7 @@ public partial class PetWindow : Window
         if (IsVisible)
         {
             _act.Cancel();
-            _talk.Hide();
+            _talk.CloseChat();   // switched off: the chat goes too
             SavePosition();
             Hide();
         }

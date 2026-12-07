@@ -1,13 +1,14 @@
 using System.Windows;
-using System.Windows.Documents;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ClaudePet;
 
 // The speech bubble above the pet: a text box to give it a command, and its replies. While the box
-// is open it's a chat: what you type and what the pet says pile up (scrolling) and nothing times
-// out, until you click elsewhere or press Esc. Closing it forgets the chat.
+// is open it's a chat: what you type and what the pet says pile up (scrolling, selectable) and nothing
+// times out, until you close it (×, Esc). Closing it forgets the chat.
 public partial class TalkWindow : Window
 {
     private const string Hello = "what next?";
@@ -16,7 +17,7 @@ public partial class TalkWindow : Window
     private Window? _anchor;
 
     public event Action<string>? CommandEntered;
-    public event Action? Dismissed;   // closed without an answer (Esc, or clicked elsewhere)
+    public event Action? Dismissed;   // closed without an answer (×, Esc, Alt+F4, or the pet switched off)
 
     public TalkWindow()
     {
@@ -26,21 +27,28 @@ public partial class TalkWindow : Window
         MouseEnter += (_, _) => _hide.Stop();   // reading or scrolling it: it stays
         MouseLeave += (_, _) =>
         {
-            if (IsVisible && InputRow.Visibility != Visibility.Visible)
+            if (IsVisible && !IsChatOpen)
             {
                 _hide.Interval = TimeSpan.FromSeconds(3);
                 _hide.Start();
             }
         };
-        IsVisibleChanged += (_, _) =>
+        KeyDown += (_, e) =>
         {
-            if (!IsVisible)
-                Clear();   // closed, whichever way: the chat is gone
+            if (e.Key == Key.Escape)   // from the input or a message being copied
+                CloseChat();
+        };
+        // A text box eats the mouse wheel even with nothing to scroll: the chat scrolls first.
+        ReplyScroll.PreviewMouseWheel += (_, e) =>
+        {
+            ReplyScroll.ScrollToVerticalOffset(ReplyScroll.VerticalOffset - e.Delta * 0.4);
+            e.Handled = true;
         };
     }
 
-    // The box is open: what's said joins the chat instead of replacing it, and nothing times out.
-    public bool IsChatOpen => IsVisible && InputRow.Visibility == Visibility.Visible;
+    // Open until closed: what's said joins the chat instead of replacing it, and nothing times out.
+    // Stepping aside (a screenshot, the Ctrl+Alt+C menu) hides the bubble but keeps the chat.
+    public bool IsChatOpen => InputRow.Visibility == Visibility.Visible;
 
     // Long enough to read: about 14 characters a second, from 5 seconds to a minute.
     public static double ReadingTime(string text) => Math.Clamp(text.Length / 14.0, 5, 60);
@@ -54,6 +62,8 @@ public partial class TalkWindow : Window
         _hide.Stop();
         _anchor = anchor;
         var open = IsChatOpen;
+        if (!open && !IsVisible)
+            Clear();   // whatever it said last has timed out
         if (!open || question != Hello)   // right-clicked again while chatting: no second greeting
             Add(question);
         if (!open)
@@ -76,12 +86,11 @@ public partial class TalkWindow : Window
             SetStatus("");   // the answer replaces "working…"
             Add(text);
             PlaceAtEnd();
-            return;   // stays until you click elsewhere
+            return;   // stays until you close it
         }
         Clear();
         Add(text);
         ReplyScroll.ScrollToHome();
-        InputRow.Visibility = Visibility.Collapsed;
         Place();
         _hide.Interval = TimeSpan.FromSeconds(seconds);
         if (!IsMouseOver)   // being read: MouseLeave starts the countdown
@@ -100,14 +109,40 @@ public partial class TalkWindow : Window
         PlaceAtEnd();
     }
 
+    // ×, Esc, Alt+F4, or the pet switched off: the bubble goes and the chat is forgotten.
+    public void CloseChat()
+    {
+        InputRow.Visibility = Visibility.Collapsed;
+        Hide();
+        Clear();
+        Dismissed?.Invoke();
+    }
+
     // One message per line, no gap: yours after the prompt sign, dim; the pet's in plain text.
+    // Read-only text boxes, so a message can be selected and copied (Ctrl+C or right-click).
     private void Add(string text, bool mine = false)
     {
-        if (Reply.Inlines.Count > 0)
-            Reply.Inlines.Add(new LineBreak());
-        if (mine)
-            Reply.Inlines.Add(new Run("❯ ") { Foreground = Theme.Accent });
-        Reply.Inlines.Add(new Run(text) { Foreground = mine ? Theme.Dim : Theme.Text });
+        var message = new TextBox
+        {
+            Text = text,
+            IsReadOnly = true,
+            TextWrapping = TextWrapping.Wrap,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            FontFamily = Theme.Mono,
+            FontSize = 12.5,
+            Foreground = mine ? Theme.Dim : Theme.Text,
+            SelectionBrush = Theme.Accent,
+        };
+        if (!mine)
+        {
+            Messages.Children.Add(message);
+            return;
+        }
+        var prompt = new TextBlock { Text = "❯ ", FontFamily = Theme.Mono, FontSize = 12.5, Foreground = Theme.Accent };
+        DockPanel.SetDock(prompt, Dock.Left);
+        Messages.Children.Add(new DockPanel { Children = { prompt, message } });
     }
 
     private void SetStatus(string text)
@@ -118,7 +153,7 @@ public partial class TalkWindow : Window
 
     private void Clear()
     {
-        Reply.Inlines.Clear();
+        Messages.Children.Clear();
         SetStatus("");
     }
 
@@ -150,12 +185,7 @@ public partial class TalkWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
-        {
-            Hide();
-            Dismissed?.Invoke();
-        }
-        else if (e.Key == Key.Enter && (Input.Text.Trim().Length > 0 || _skippable))
+        if (e.Key == Key.Enter && (Input.Text.Trim().Length > 0 || _skippable))
         {
             var text = Input.Text.Trim();
             Input.Text = "";
@@ -168,21 +198,13 @@ public partial class TalkWindow : Window
         }
     }
 
+    private void OnCloseClick(object sender, RoutedEventArgs e) => CloseChat();
+
     // The pet keeps this one bubble for life: Alt+F4 (or any WM_CLOSE) hides it instead, since a closed
     // window can never Show() again and every right-click/hotkey after would fail. App shutdown ignores Cancel.
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         e.Cancel = true;
-        Hide();
-        Dismissed?.Invoke();
-    }
-
-    private void OnDeactivated(object? sender, EventArgs e)
-    {
-        if (InputRow.Visibility == Visibility.Visible)
-        {
-            Hide();   // clicked elsewhere: drop the question
-            Dismissed?.Invoke();
-        }
+        CloseChat();
     }
 }
