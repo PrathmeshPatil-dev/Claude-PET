@@ -212,9 +212,28 @@ public partial class PetWindow : Window
     }
 
     // One SetWindowPos per frame, on whole pixels (setting Left then Top moves it twice and judders).
-    private void Place() =>
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, (int)Math.Round(_x * _scale), (int)Math.Round(_y * _scale), 0, 0,
+    private void Place()
+    {
+        var home = Screen.PrimaryScreen!.Bounds;               // physical px
+        var all = SystemInformation.VirtualScreen;             // physical px, all monitors
+        var left = ClampToHome((int)Math.Round(_x * _scale), (int)Math.Round(Size * _scale),
+            (home.Left, home.Right), (all.Left, all.Right));
+        _x = left / _scale;   // keep state in step, so tricks see the real spot
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, left, (int)Math.Round(_y * _scale), 0, 0,
             Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+    }
+
+    // Keep the pet's window from crossing onto a neighbouring monitor: side-by-side monitors at different
+    // DPI make WPF resize and reposition it on every crossing, which reads as flicker. It may still slide
+    // off an OUTER edge (no neighbour there) so hide/peek still work. One monitor => no neighbours => no-op.
+    internal static int ClampToHome(int left, int width, (int Left, int Right) home, (int Left, int Right) all)
+    {
+        if (home.Left > all.Left)                 // a monitor to the left: don't cross into it
+            left = Math.Max(left, home.Left);
+        if (home.Right < all.Right)               // a monitor to the right: keep fully left of the seam
+            left = Math.Min(left, home.Right - width);
+        return left;
+    }
 
     // ---------------------------------------------------------------- talking
 

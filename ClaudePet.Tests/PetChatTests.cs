@@ -14,7 +14,18 @@ public class PetChatTests
         Assert.Equal("a joke", (string)messages[^1]!["content"]!);
         Assert.False((bool)request["stream"]!);
         Assert.Equal(8192, (int)request["options"]!["num_ctx"]!);   // same as the agent, so Ollama keeps one model loaded
+        Assert.Equal(1.5, (double)request["options"]!["presence_penalty"]!);   // or it parrots its own earlier lines
+        Assert.Equal(-1, (int)request["options"]!["repeat_last_n"]!);   // penalty spans the whole chat, not just 64 tokens
         Assert.DoesNotContain("tools", request.Select(p => p.Key));   // talk only: chat can never run anything
+    }
+
+    [Fact]
+    public void Clean_strips_roleplay_asterisks_and_tidies_spaces()
+    {
+        Assert.Equal("too damn loud for my ears", PetChat.Clean("*too damn loud* for my ears"));
+        Assert.Equal("grabs your mouse and yanks it", PetChat.Clean("*grabs your mouse and yanks it*"));
+        Assert.Equal("line one\nline two", PetChat.Clean("line one\n*line two*"));   // newlines survive
+        Assert.Equal("nothing to strip", PetChat.Clean("  nothing to strip  "));
     }
 
     [Fact]
